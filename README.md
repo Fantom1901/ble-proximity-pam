@@ -21,7 +21,7 @@ The PAM module passively scans for that advertisement, verifies the HMAC with a 
 ## Repository layout
 
 ```
-pam-module/               Rust cdylib -> libpam_ble_prox.so, plus the ble_prox_check CLI
+pam-module/               Rust cdylib -> libpam_ble_prox.so, plus the bleprox CLI
 android-app/              Kotlin + Jetpack Compose beacon app
 install.sh                interactive installer (builds, installs, wires up PAM)
 uninstall.sh              reverses install.sh
@@ -51,14 +51,14 @@ The script is interactive and does the following:
 
 1. Refuses to run as `root` — run it as your normal user so `cargo` does not leave root-owned files in `pam-module/target/`.
 2. Builds the module with `cargo build --release --all-targets`.
-3. Installs the shared object to `/usr/lib/security/pam_ble_prox.so` and the debug CLI to `/usr/local/bin/ble_prox_check` (both `0755 root:root`).
-4. Creates `/etc/pam_ble_prox.toml` (`0600 root:root`) if it does not exist yet. It asks whether you want to paste the 64-character hex key from the Android app or have a fresh one generated, then prints the key so you can copy it into the app.
+3. Installs the shared object to `/usr/lib/security/pam_ble_prox.so` and the management CLI to `/usr/local/bin/bleprox` (both `0755 root:root`), and removes the obsolete `/usr/local/bin/ble_prox_check` if it is still present.
+4. Creates `/etc/pam_ble_prox.toml` (`0600 root:root`) if it does not exist yet. It asks whether you already have a 64-character hex key or want a fresh one generated. For a freshly generated key it prints a QR code in the terminal and runs `sudo bleprox pair`, waiting for the phone to pair (see below); if you supply your own key it prints it so you can paste it into the app.
 5. Asks (`[y/N]`) whether to add `auth sufficient pam_ble_prox.so` to `/etc/pam.d/sudo` and, if present, `/etc/pam.d/hyprlock`. Each file is backed up to `<file>.bak.<timestamp>` first, and the line is inserted immediately after the `#%PAM-1.0` header. Re-running the installer will not duplicate the entry.
 
 Once it finishes, verify the whole chain from a terminal:
 
 ```bash
-sudo ble_prox_check
+sudo bleprox check
 ```
 
 It prints the current time slot and the exact 24-byte payload the module expects, then scans and reports whether a valid beacon was found.
@@ -70,9 +70,9 @@ It prints the current time slot and the exact 24-byte payload the module expects
 cd pam-module
 cargo build --release --all-targets
 
-# 2. Install the module and the diagnostic CLI
+# 2. Install the module and the management CLI
 sudo install -m 0755 -o root -g root target/release/libpam_ble_prox.so /usr/lib/security/pam_ble_prox.so
-sudo install -m 0755 -o root -g root target/release/ble_prox_check /usr/local/bin/ble_prox_check
+sudo install -m 0755 -o root -g root target/release/bleprox /usr/local/bin/bleprox
 
 # 3. Create the configuration
 sudo install -m 0600 -o root -g root ../pam_ble_prox.example.toml /etc/pam_ble_prox.toml
@@ -91,11 +91,45 @@ auth sufficient pam_ble_prox.so
 
 > Keep a root shell open while you test a new PAM rule. A broken `/etc/pam.d/sudo` is much easier to fix from a session you already have.
 
+## Management CLI (`bleprox`)
+
+`install.sh` installs a single management tool, `bleprox`, to `/usr/local/bin/bleprox`. It is the only CLI entry point — there is no separate debug binary. Every subcommand accepts `--config <PATH>` (default `/etc/pam_ble_prox.toml`) and `--help`:
+
+| Command | What it does |
+| --- | --- |
+| `sudo bleprox check` | One-shot verification: prints the config in use, the current `time_slot` and the exact 24-byte payload the module expects, then scans and reports `VERIFIED (RSSI: … dBm)` or `NO BEACON`. Exit code `0` means a valid beacon was found. |
+| `sudo bleprox pair [--timeout <SECS>]` | Prints the secret and its QR code, then waits (default `90` s) for a valid beacon and prints the observed RSSI — confirming the shared secret and the radio link in one step. |
+| `sudo bleprox qr` | Renders the configured `secret_hex` as a QR code in the terminal so the Android app can scan it. |
+| `sudo bleprox keygen [--no-pair]` | Generates a fresh 32-byte master secret and stores it in the config. Without `--no-pair` it then drops straight into the pairing flow above. |
+| `sudo bleprox rssi [--duration <SECS>]` | Continuously prints the measured RSSI of valid beacons (default `15` s) with a `PASS` / `TOO FAR` verdict, for calibrating `min_rssi`. |
+
 ## Configuring the Android app
 
-Install one of the release APKs (see below), open it, and either paste the key printed by `install.sh` or tap **Generate Key** and copy the value into `/etc/pam_ble_prox.toml` with `sudoedit`. Both sides must hold the exact same 64-character hex secret.
+Install one of the release APKs (see below) and open it.
 
-Tap **Start Beacon**. The screen then shows live diagnostics — the current `time_slot` and the 24-byte payload being broadcast — which you can compare against `sudo ble_prox_check` on the machine.
+### Pairing in one step (recommended)
+
+The fastest path shares the secret and starts the beacon in a single pass:
+
+1. On the machine, show the pairing QR code. `install.sh` does this for you on a fresh install, or run it any time with:
+
+   ```bash
+   sudo bleprox qr        # print the QR code, or
+   sudo bleprox pair      # print the QR code and wait for the phone
+   ```
+
+2. In the app, tap **Scan QR** and point the camera at the terminal. The app validates the scanned value, stores it, and **starts the beacon automatically** — no second tap.
+3. `bleprox pair` reports `PAIRED! Valid beacon detected (RSSI: … dBm)` as soon as the first valid advertisement arrives.
+
+Both sides now hold the exact same 64-character hex secret.
+
+### Entering the key manually
+
+You can also transfer the key by hand: tap **Generate Key** in the app and copy the value into `/etc/pam_ble_prox.toml` with `sudoedit`, or paste the key printed by `install.sh` when you supplied one. The app's **Copy Key** button puts the current value on the clipboard for easy transfer.
+
+### Verifying and background survival
+
+Tap **Start Beacon**. The screen then shows live diagnostics — the current `time_slot` and the 24-byte payload being broadcast — which you can compare against `sudo bleprox check` on the machine.
 
 On Samsung OneUI, tap **Battery Optimization Settings** and set the battery mode to **Unrestricted**, otherwise the system may freeze the foreground service and stop the advertisements.
 
@@ -106,7 +140,14 @@ On Samsung OneUI, tap **Battery Optimization Settings** and set the battery mode
 - Default: `-65` dBm, which is roughly 2–3 m through the air.
 - The allowed range is `-100..=0`; **higher (less negative) values require the phone to be closer.**
 
-To calibrate, put the phone where you want the unlock to happen and read the live RSSI with a scanner app such as **nRF Connect**, filtering for manufacturer data with company ID `0xFFFF`. Watch the value for a few seconds:
+To calibrate, put the phone where you want the unlock to happen and read the live RSSI with the built-in calibrator. It verifies the HMAC on every packet, so only your beacon is measured, and prints the reading with a `PASS` / `TOO FAR` verdict against the configured threshold:
+
+```bash
+sudo bleprox rssi                 # 15 s by default
+sudo bleprox rssi --duration 30
+```
+
+Watch the value for a few seconds:
 
 | Symptom | Fix |
 | --- | --- |
@@ -114,7 +155,7 @@ To calibrate, put the phone where you want the unlock to happen and read the liv
 | Does not unlock with the phone right next to the laptop | Lower `min_rssi`, e.g. `-75` |
 | Works, but occasionally misses on a fast approach | Keep `min_rssi` and raise `timeout_ms` (default `600`) |
 
-Edit `/etc/pam_ble_prox.toml` with `sudoedit`, then re-check with `sudo ble_prox_check`. No rebuild or restart is needed — the module re-reads the file on every authentication attempt.
+Edit `/etc/pam_ble_prox.toml` with `sudoedit`, then re-check with `sudo bleprox check`. No rebuild or restart is needed — the module re-reads the file on every authentication attempt.
 
 If you are not sure, start permissive (`-75`), confirm the setup works at all, then tighten it in steps of 5 dBm until it only triggers at the distance you want.
 
@@ -161,15 +202,15 @@ The same four variables are what CI reads, so a repository with those secrets co
 
 | Job | What it does |
 | --- | --- |
-| `rust-pam` | Installs `libdbus-1-dev`/`pkg-config`, caches Cargo, runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `cargo build --release --all-targets`, then uploads `libpam_ble_prox.so` and `ble_prox_check`. |
+| `rust-pam` | Installs `libdbus-1-dev`/`pkg-config`, caches Cargo, runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `cargo build --release --all-targets`, then uploads `libpam_ble_prox.so` and `bleprox`. |
 | `android-apk` | Sets up JDK 17 and the Gradle cache, runs `./gradlew testDebugUnitTest`, generates a throwaway keystore unless the signing secrets are set, builds `./gradlew assembleRelease` and uploads all four APKs. |
 | `release` | Only on `v*` tags: downloads both artifact sets and publishes them as a GitHub Release. |
 
 To publish a release:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 ### Optional repository secrets
@@ -184,7 +225,7 @@ Set these four to sign release APKs with a persistent key instead of a per-run t
 ./uninstall.sh
 ```
 
-It removes the `pam_ble_prox.so` line from `/etc/pam.d/sudo` and `/etc/pam.d/hyprlock` (backing each file up first), deletes `/usr/lib/security/pam_ble_prox.so` and `/usr/local/bin/ble_prox_check`, and asks whether `/etc/pam_ble_prox.toml` — and therefore the master secret — should be deleted too.
+It removes the `pam_ble_prox.so` line from `/etc/pam.d/sudo` and `/etc/pam.d/hyprlock` (backing each file up first), deletes `/usr/lib/security/pam_ble_prox.so` and `/usr/local/bin/bleprox`, and asks whether `/etc/pam_ble_prox.toml` — and therefore the master secret — should be deleted too.
 
 ## Security notes
 
@@ -197,8 +238,8 @@ It removes the `pam_ble_prox.so` line from `/etc/pam.d/sudo` and `/etc/pam.d/hyp
 
 | Symptom | Check |
 | --- | --- |
-| `ble_prox_check` says `NO BEACON` | Is the app showing `ACTIVE`? Is the secret identical on both sides? Is Bluetooth on? |
-| Works in `ble_prox_check` but not for `sudo` | Is the line in `/etc/pam.d/sudo`, right after `#%PAM-1.0`, and is the module path `/usr/lib/security/pam_ble_prox.so`? |
+| `bleprox check` says `NO BEACON` | Is the app showing `ACTIVE`? Is the secret identical on both sides? Is Bluetooth on? |
+| Works in `bleprox check` but not for `sudo` | Is the line in `/etc/pam.d/sudo`, right after `#%PAM-1.0`, and is the module path `/usr/lib/security/pam_ble_prox.so`? |
 | Used to work, stopped after a while | OneUI battery optimisation — set the app to **Unrestricted**. |
 | `PAM_IGNORE` for every attempt | Check the module's warnings in the auth log: `journalctl -t sudo` or `grep pam_ble_prox /var/log/auth.log`. |
 
