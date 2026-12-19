@@ -1,0 +1,172 @@
+name: CI / Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege by default; the release job opts into `contents: write`.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Rust PAM module: format, lint, test, build, ship the .so and the check CLI.
+  # ---------------------------------------------------------------------------
+  rust-pam:
+    name: Rust PAM module
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pam-module
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libdbus-1-dev pkg-config
+
+      - name: Install Rust components
+        run: rustup component add rustfmt clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pam-module
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test
+
+      - name: Build (release)
+        run: cargo build --release --all-targets
+
+      - name: Upload PAM module artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pam-module-linux-x86_64
+          if-no-files-found: error
+          path: |
+            pam-module/target/release/libpam_ble_prox.so
+            pam-module/target/release/ble_prox_check
+
+  # ---------------------------------------------------------------------------
+  # Android app: unit tests plus a signed release build split per ABI.
+  # ---------------------------------------------------------------------------
+  android-apk:
+    name: Android APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+    # These four names are exactly what android-app/app/build.gradle.kts reads.
+    # When the repository has no signing secrets they are empty and the build
+    # falls back to the debug keystore.
+    env:
+      ANDROID_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_PATH }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Android SDK platform 35
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+          else
+            echo "sdkmanager not found; relying on the AGP SDK auto-download."
+          fi
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Generate ephemeral release keystore
+        # Only when no persistent keystore is configured in the repository.
+        if: ${{ !env.ANDROID_KEYSTORE_PATH }}
+        run: |
+          KEYSTORE="$RUNNER_TEMP/release.keystore"
+          PASSWORD="$(openssl rand -hex 16)"
+          keytool -genkeypair \
+            -keystore "$KEYSTORE" \
+            -storetype PKCS12 \
+            -alias bleprox \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass "$PASSWORD" \
+            -keypass "$PASSWORD" \
+            -dname "CN=BLE Proximity PAM, OU=CI, O=ble-proximity-pam, C=US"
+          {
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE"
+            echo "ANDROID_KEYSTORE_PASSWORD=$PASSWORD"
+            echo "ANDROID_KEY_ALIAS=bleprox"
+            echo "ANDROID_KEY_PASSWORD=$PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Assemble release APKs
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          if-no-files-found: error
+          path: |
+            android-app/app/build/outputs/apk/release/app-universal-release.apk
+            android-app/app/build/outputs/apk/release/app-arm64-v8a-release.apk
+            android-app/app/build/outputs/apk/release/app-armeabi-v7a-release.apk
+            android-app/app/build/outputs/apk/release/app-x86_64-release.apk
+
+  # ---------------------------------------------------------------------------
+  # Tag-only: attach everything to a GitHub Release.
+  # ---------------------------------------------------------------------------
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [rust-pam, android-apk]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/pam-module-linux-x86_64/libpam_ble_prox.so
+            artifacts/pam-module-linux-x86_64/ble_prox_check
+            artifacts/android-apk/*.apk

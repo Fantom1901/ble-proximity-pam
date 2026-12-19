@@ -11,5 +11,9 @@
 *.apk
 *.aab
 
+# Signing material — never commit keystores.
+*.keystore
+*.jks
+
 pam_ble_prox.toml
 .env
