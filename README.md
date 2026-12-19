@@ -32,10 +32,12 @@ pam_ble_prox.example.toml reference configuration for /etc/pam_ble_prox.toml
 
 - **Linux** with BlueZ and a BLE-capable adapter (tested against an Actions ATS2851, USB `10d7:b012`).
 - **Rust** 1.85+ (the module uses edition 2024) with `cargo`.
-- `libdbus-1-dev` and `pkg-config` to build (`bluer` talks to BlueZ over D-Bus).
+- `libdbus-1-dev` and `pkg-config` to build (or `dbus` and `pkgconf` on Arch Linux) — `bluer` talks to BlueZ over D-Bus.
 - **Android 8.0+** (API 26) phone for the beacon app.
 
 ## Installation
+
+> **PAM module directory.** `/usr/lib/security/` is the standard location on Arch Linux, Fedora and RHEL. On Debian/Ubuntu the PAM module directory is `/lib/x86_64-linux-gnu/security/` (or `/usr/lib/x86_64-linux-gnu/security/`) — install `libpam_ble_prox.so` there instead.
 
 ### Automated installer
 
@@ -84,6 +86,8 @@ auth sufficient pam_ble_prox.so
 ```
 
 `sufficient` means "if the beacon is in range, accept and stop; otherwise fall through to the next rule". Your password keeps working, so a flat battery never locks you out.
+
+> On Debian/Ubuntu, target `/lib/x86_64-linux-gnu/security/pam_ble_prox.so` (or `/usr/lib/x86_64-linux-gnu/security/`) in step 2 instead of `/usr/lib/security/`.
 
 > Keep a root shell open while you test a new PAM rule. A broken `/etc/pam.d/sudo` is much easier to fix from a session you already have.
 
