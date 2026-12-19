@@ -2,7 +2,13 @@
 <resources>
     <!--
       Compose draws its own Material 3 theme, so the platform theme only needs
-      to stay out of the way (no action bar, no window background flash).
+      to stay out of the way. A dark parent plus a near-black window background
+      keeps the launch window in sync with the OneUI Dark palette, and the
+      transparent system bars are what enableEdgeToEdge() expects.
     -->
-    <style name="Theme.BleProxBeacon" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.BleProxBeacon" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/oneui_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

@@ -13,34 +13,34 @@
     <string name="error_bluetooth_unavailable">Bluetooth LE advertising is unavailable. Check that Bluetooth is on and the required permissions are granted.</string>
     <string name="error_secret_invalid">The stored secret is not a valid 64-character hex value.</string>
 
-    <!-- Screen chrome. -->
+    <!-- Screen header (OneUI viewing area). -->
     <string name="ui_title">BLE Proximity Beacon</string>
-    <string name="ui_subtitle">Passwordless Linux authentication via BLE proximity. The key below must match the one in /etc/pam_ble_prox.toml.</string>
+    <string name="ui_status_running">Broadcasting every 5s</string>
+    <string name="ui_status_idle">Beacon is idle</string>
+
+    <!-- Master switch plinth. -->
+    <string name="plinth_title">BLE Beacon</string>
+    <string name="plinth_subtitle_running">Broadcasting every 5s</string>
+    <string name="plinth_subtitle_idle">Tap to start broadcasting</string>
 
     <!-- Master key card. -->
     <string name="section_key_title">Master key</string>
     <string name="key_field_label">Shared secret (64 hex characters)</string>
     <string name="key_valid">Valid 64-character hex key</string>
     <string name="key_invalid">Enter exactly 64 hexadecimal characters</string>
-    <string name="action_generate_key">Generate Key</string>
+    <string name="action_generate_key">Generate</string>
     <string name="action_copy_key">Copy Key</string>
     <string name="action_scan_qr">Scan QR</string>
 
-    <!-- Start/stop control. -->
-    <string name="action_start_beacon">Start Beacon</string>
-    <string name="action_stop_beacon">Stop Beacon</string>
-
     <!-- Diagnostics card. -->
     <string name="section_diagnostics_title">Diagnostics</string>
-    <string name="status_active">ACTIVE</string>
-    <string name="status_stopped">STOPPED</string>
-    <string name="label_time_slot">Time slot</string>
-    <string name="label_payload">Payload (24 bytes)</string>
+    <string name="label_time_slot">Time Slot</string>
+    <string name="label_payload">Broadcast Payload</string>
     <string name="value_none">&#8212;</string>
 
     <!-- Battery optimisation shortcut. -->
-    <string name="action_battery_settings">Battery Optimization Settings</string>
-    <string name="action_battery_settings_hint">Opens the system app settings page. On Samsung OneUI set the battery mode to Unrestricted so the beacon survives in the background.</string>
+    <string name="battery_row_title">Battery Optimization</string>
+    <string name="battery_row_subtitle">Set to Unrestricted for OneUI background reliability</string>
 
     <!-- Snackbar feedback. -->
     <string name="msg_key_generated">New master key generated</string>

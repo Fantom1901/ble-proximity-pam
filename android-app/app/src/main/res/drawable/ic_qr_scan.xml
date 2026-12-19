@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  QR scanner glyph: a viewfinder frame with a scan line. Hand-rolled instead of
+  pulling in material-icons-extended, which would add ~15 MB to the APK.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,9V3h6v2H5v4H3z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15,3h6v6h-2V5h-4V3z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,15h2v4h4v2H3V15z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M19,15h2v6h-6v-2h4V15z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,11h14v2H5V11z" />
+</vector>

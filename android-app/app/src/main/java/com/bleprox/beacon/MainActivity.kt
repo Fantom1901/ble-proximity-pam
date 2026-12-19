@@ -9,30 +9,39 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,6 +49,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,9 +63,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -132,6 +146,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Draw behind the system bars and keep their icons light, since the
+        // theme is always dark regardless of the system's light/dark mode.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
 
         secretRepository = SecretRepository(this)
 
@@ -352,6 +373,10 @@ class MainActivity : ComponentActivity() {
 
 // -------------------------------------------------------------------- UI --
 
+/**
+ * OneUI-style single screen: a large viewing-area header, then stacked cards
+ * with generous 24 dp rounding and a thin, settings-like rhythm.
+ */
 @Composable
 private fun BeaconScreen(
     state: BeaconState,
@@ -368,17 +393,23 @@ private fun BeaconScreen(
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { contentPadding ->
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(contentPadding)
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(horizontal = 20.dp)
+                .padding(top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Header()
-            StatusCard(state)
+            Header(isRunning = state.isRunning)
+            MasterSwitchCard(
+                isRunning = state.isRunning,
+                // Starting needs a valid key; stopping is always allowed.
+                enabled = state.isRunning || secretValid,
+                onToggle = onToggleBeacon,
+            )
             KeyCard(
                 secretInput = secretInput,
                 secretValid = secretValid,
@@ -388,86 +419,118 @@ private fun BeaconScreen(
                 onCopyKey = onCopyKey,
                 onScanQr = onScanQr,
             )
-            Button(
-                onClick = onToggleBeacon,
-                enabled = state.isRunning || secretValid,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-            ) {
-                Text(
-                    text = stringResource(
-                        if (state.isRunning) R.string.action_stop_beacon
-                        else R.string.action_start_beacon,
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
             DiagnosticsCard(state)
-            BatterySettingsCard(onOpenBatterySettings)
+            BatterySettingsRow(onOpenBatterySettings)
         }
     }
 }
 
+/** Large OneUI "viewing area" title with a status line underneath. */
 @Composable
-private fun Header() {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = stringResource(R.string.ui_title),
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        Text(
-            text = stringResource(R.string.ui_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun StatusCard(state: BeaconState) {
-    val accent = if (state.isRunning) {
+private fun Header(isRunning: Boolean) {
+    val accent = if (isRunning) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.outline
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.ui_title),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(accent),
-                )
-                Text(
-                    text = stringResource(
-                        if (state.isRunning) R.string.status_active else R.string.status_stopped,
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
-
-            state.errorMessage?.let { message ->
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Text(
+                text = stringResource(
+                    if (isRunning) R.string.ui_status_running else R.string.ui_status_idle,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
 
+/**
+ * The master switch plinth: one wide, fully clickable card. Tapping anywhere —
+ * the card or the [Switch] — runs the same permission / Bluetooth / service
+ * flow, and the fill turns soft blue while the beacon is live.
+ */
+@Composable
+private fun MasterSwitchCard(
+    isRunning: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+) {
+    val container = if (isRunning) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val subtitleColor = if (isRunning) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Card(
+        onClick = onToggle,
+        enabled = enabled,
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = container),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.plinth_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(
+                        if (isRunning) {
+                            R.string.plinth_subtitle_running
+                        } else {
+                            R.string.plinth_subtitle_idle
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = subtitleColor,
+                )
+            }
+            Switch(
+                checked = isRunning,
+                onCheckedChange = { onToggle() },
+                enabled = enabled,
+            )
+        }
+    }
+}
+
+/**
+ * Master-key card: the 64-character hex secret with an inline copy button, and
+ * exactly two actions underneath.
+ */
 @Composable
 private fun KeyCard(
     secretInput: String,
@@ -478,16 +541,21 @@ private fun KeyCard(
     onCopyKey: () -> Unit,
     onScanQr: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
                 text = stringResource(R.string.section_key_title),
                 style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
             )
 
             OutlinedTextField(
@@ -500,8 +568,22 @@ private fun KeyCard(
                 label = { Text(stringResource(R.string.key_field_label)) },
                 singleLine = true,
                 isError = !secretValid,
+                shape = RoundedCornerShape(16.dp),
                 textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                trailingIcon = {
+                    // Copy lives inside the field so the action row stays
+                    // uncluttered and holds exactly two buttons.
+                    IconButton(
+                        onClick = onCopyKey,
+                        enabled = secretValid,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_copy),
+                            contentDescription = stringResource(R.string.action_copy_key),
+                        )
+                    }
+                },
                 supportingText = {
                     Text(
                         text = stringResource(
@@ -516,96 +598,177 @@ private fun KeyCard(
                 },
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(
-                    onClick = onGenerateKey,
-                    enabled = editingEnabled,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.action_generate_key))
-                }
-                OutlinedButton(
-                    onClick = onCopyKey,
-                    enabled = secretValid,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.action_copy_key))
-                }
-                OutlinedButton(
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilledTonalButton(
                     onClick = onScanQr,
                     // Locked while broadcasting: a new key would silently change
                     // what the PAM module is verifying mid-session.
                     enabled = editingEnabled,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(stringResource(R.string.action_scan_qr))
+                    Icon(
+                        painter = painterResource(R.drawable.ic_qr_scan),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.action_scan_qr),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onGenerateKey,
+                    enabled = editingEnabled,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_refresh),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.action_generate_key),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
     }
 }
 
+/** OneUI settings-style diagnostics list. */
 @Composable
 private fun DiagnosticsCard(state: BeaconState) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
                 text = stringResource(R.string.section_diagnostics_title),
                 style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
             )
-            DiagnosticRow(
-                label = stringResource(R.string.label_time_slot),
-                value = if (state.currentSlot > 0L) {
-                    state.currentSlot.toString()
-                } else {
-                    stringResource(R.string.value_none)
-                },
-                monospace = false,
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.label_time_slot),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = if (state.currentSlot > 0L) {
+                        state.currentSlot.toString()
+                    } else {
+                        stringResource(R.string.value_none)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
             )
-            DiagnosticRow(
-                label = stringResource(R.string.label_payload),
-                value = state.lastPayloadHex.ifEmpty { stringResource(R.string.value_none) },
-                monospace = true,
-            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.label_payload),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = payloadPreview(state.lastPayloadHex),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    // Never clipped: the hex wraps onto at most two lines.
+                    softWrap = true,
+                )
+            }
+
+            state.errorMessage?.let { message ->
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+            }
         }
     }
 }
 
+/**
+ * Renders the 48-character payload hex as at most two monospace lines, or the
+ * em-dash placeholder when idle.
+ */
 @Composable
-private fun DiagnosticRow(label: String, value: String, monospace: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
-        )
+private fun payloadPreview(payloadHex: String): String =
+    if (payloadHex.isEmpty()) {
+        stringResource(R.string.value_none)
+    } else {
+        payloadHex.chunked(24).joinToString("\n")
     }
-}
 
+/** Clickable OneUI settings row that opens the app's battery settings. */
 @Composable
-private fun BatterySettingsCard(onOpenBatterySettings: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(
-            onClick = onOpenBatterySettings,
-            modifier = Modifier.fillMaxWidth(),
+private fun BatterySettingsRow(onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(R.string.action_battery_settings))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.battery_row_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.battery_row_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Text(
-            text = stringResource(R.string.action_battery_settings_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

@@ -2,4 +2,7 @@
 <resources>
     <!-- Launcher icon background: the same near-black the theme is built on. -->
     <color name="ic_launcher_background">#0B1220</color>
+    <!-- OneUI Dark screen background, used for the launch window to avoid a
+         white flash before Compose draws. -->
+    <color name="oneui_background">#0A0A0C</color>
 </resources>
