@@ -2,7 +2,7 @@
 
 ## Tech Stack
 - **Language:** Rust (edition 2021+), `crate-type = ["cdylib"]`, output `libpam_ble_prox.so`.
-- **Crates:** `pamsm`, `bluer` (features: `bluetoothd`, `id`), `tokio` (features: `rt`, `time`, `macros`), `hmac`, `sha2`, `subtle`, `hex`, `serde` (feature: `derive`), `toml`, `libc` (for `syslog`), `qr2term` (terminal QR rendering, used only by the `bleprox` binary), `clap` (feature `derive`, CLI parsing in `src/cli.rs`), `qrcode` (no default features) + `png` (PNG export in `src/qr_png.rs`).
+- **Crates:** `pamsm`, `bluer` (features: `bluetoothd`, `id`), `tokio` (features: `rt`, `time`, `macros`), `hmac`, `sha2`, `subtle`, `hex`, `serde` (feature: `derive`), `toml`, `libc` (for `syslog`), `qr2term` (terminal QR rendering, used only by the `bleprox` binary), `clap` (feature `derive`, CLI parsing in `src/cli.rs`), `clap_complete` (completion scripts), `qrcode` (no default features) + `png` (PNG export in `src/qr_png.rs`). Build dependencies: `clap`, `clap_complete`, `clap_mangen` (man page, `build.rs`).
 - **Binaries:** `libpam_ble_prox.so` (the PAM module) and `bleprox` (the management CLI). There is no longer a separate `ble_prox_check` debug binary — all tooling is folded into `bleprox`.
 
 ## Critical Implementation Rules
@@ -30,6 +30,8 @@
   - `pair` — call `scan_once` and print the observed RSSI, confirming both the secret and the radio link. Accepts the same `--png [PATH]` export as `qr`.
   - `keygen` — generate a fresh 32-byte secret via the OS CSPRNG and print it as 64 lowercase hex chars.
   - `rssi` — poll `scan_once` in a loop and print live RSSI readings for `min_rssi` calibration.
+  - `completions <SHELL>` — print a `zsh`/`bash`/`fish` completion script generated from the same `Cli` tree to stdout (buffered, so a closed pipe is not fatal).
+- `build.rs` compiles `src/cli.rs` (and the dependency-free `src/paths.rs`) through `#[path]` and writes `bleprox.1`, `_bleprox`, `bleprox.bash` and `bleprox.fish` into `target/<profile>/assets/`. `install.sh` installs the man page to `/usr/local/share/man/man1/bleprox.1` and the completions into the distro's shell directories when they exist; `uninstall.sh` removes them and CI attaches the four files to the release artifact.
 - The binary MAY write to `stdout`/`stderr` (it is a normal CLI). The PAM module itself still MUST NOT — see rule 1 above.
 
 ## Verification

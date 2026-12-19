@@ -60,3 +60,13 @@ qrcode = { version = "0.14", default-features = false }
 # Minimal PNG encoder for the `--png` export. Used only by the `bleprox` binary
 # (via `src/qr_png.rs`), never by the PAM authentication path.
 png = "0.17"
+
+# Shell completion generation for `bleprox completions <SHELL>`.
+clap_complete = "4"
+
+[build-dependencies]
+# `build.rs` compiles `src/cli.rs` through `#[path]` to derive the man page and
+# the completion scripts from the exact same command tree.
+clap = { version = "4", features = ["derive"] }
+clap_complete = "4"
+clap_mangen = "0.2"

@@ -9,7 +9,9 @@
 #      /etc/pam.d/hyprlock (backing each file up first),
 #   2. removes /usr/lib/security/pam_ble_prox.so, /usr/local/bin/bleprox and the
 #      obsolete /usr/local/bin/ble_prox_check,
-#   3. asks whether /etc/pam_ble_prox.toml (and therefore the master secret)
+#   3. removes the man page (bleprox.1) and the zsh/bash/fish completions if
+#      they are installed,
+#   4. asks whether /etc/pam_ble_prox.toml (and therefore the master secret)
 #      should be deleted too.
 #
 # The build tree in pam-module/target/ is left alone.
@@ -22,6 +24,14 @@ INSTALLED_MODULE="/usr/lib/security/pam_ble_prox.so"
 INSTALLED_CLI="/usr/local/bin/bleprox"
 LEGACY_CHECK_BIN="/usr/local/bin/ble_prox_check"
 CONFIG_PATH="/etc/pam_ble_prox.toml"
+
+# Man page and completions as installed by install.sh.
+INSTALLED_DOCS=(
+    "/usr/local/share/man/man1/bleprox.1"
+    "/usr/share/zsh/site-functions/_bleprox"
+    "/usr/share/bash-completion/completions/bleprox"
+    "/usr/share/fish/vendor_completions.d/bleprox.fish"
+)
 
 PAM_FILES=(
     "/etc/pam.d/sudo"
@@ -108,6 +118,16 @@ main() {
     info "Removing installed binaries ..."
     local target
     for target in "$INSTALLED_MODULE" "$INSTALLED_CLI" "$LEGACY_CHECK_BIN"; do
+        if [[ -e "$target" ]]; then
+            sudo rm -f -- "$target"
+            ok "Removed ${target}"
+        else
+            info "${target} is not installed — skipping."
+        fi
+    done
+
+    info "Removing the man page and shell completions ..."
+    for target in "${INSTALLED_DOCS[@]}"; do
         if [[ -e "$target" ]]; then
             sudo rm -f -- "$target"
             ok "Removed ${target}"

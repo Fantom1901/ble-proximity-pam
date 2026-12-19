@@ -29,6 +29,7 @@
 pub mod cli;
 pub mod config;
 pub mod crypto;
+pub mod paths;
 pub mod qr_png;
 pub mod scanner;
 

@@ -16,6 +16,7 @@ There is exactly one CLI entry point — no separate debug binaries. `bleprox` t
 - `pair` — wait for a valid beacon and print the observed RSSI, so a key can be provisioned and the link confirmed in one step.
 - `keygen` — generate a fresh 32-byte master secret and print it as 64 lowercase hex characters.
 - `rssi` — continuously report the RSSI of valid beacons, for `min_rssi` calibration.
+- `completions <SHELL>` — print a `zsh`/`bash`/`fish` completion script to stdout. The same scripts plus `bleprox.1` are generated at build time into `pam-module/target/<profile>/assets/` and installed by `install.sh`.
 
 ### QR payload contract (STRICT)
 The QR code MUST encode **only the raw 64-character lowercase hex `secret_hex`** — no `pam_ble_prox://` scheme, no JSON, no key/value wrapper, no trailing newline. Android therefore decodes the payload with a single `isValidSecret()`-style regex (`^[0-9a-f]{64}$`) and MUST NOT implement any QR-specific parsing logic. Any change to this payload shape has to be made on both sides in the same change.

@@ -65,6 +65,10 @@ jobs:
           path: |
             pam-module/target/release/libpam_ble_prox.so
             pam-module/target/release/bleprox
+            pam-module/target/release/assets/bleprox.1
+            pam-module/target/release/assets/_bleprox
+            pam-module/target/release/assets/bleprox.bash
+            pam-module/target/release/assets/bleprox.fish
 
   # ---------------------------------------------------------------------------
   # Android app: unit tests plus a signed release build split per ABI.

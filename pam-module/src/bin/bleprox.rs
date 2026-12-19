@@ -27,12 +27,14 @@
 //! or pairing timed out; `2` — configuration, argument or scanning error.
 
 use std::fmt;
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use clap::Parser;
-use pam_ble_prox::cli::{Cli, Commands, DEFAULT_PAIR_SECS};
+use clap::{CommandFactory, Parser};
+use clap_complete::Shell;
+use pam_ble_prox::cli::{BIN_NAME, Cli, Commands, DEFAULT_PAIR_SECS};
 use pam_ble_prox::config::{Config, ConfigError, SECRET_LEN};
 use pam_ble_prox::crypto;
 use pam_ble_prox::qr_png::{self, QrPngError};
@@ -61,6 +63,8 @@ enum Error {
     QrPng(QrPngError),
     /// A freshly generated secret was not valid hex (should never happen).
     Secret(hex::FromHexError),
+    /// Writing to stdout failed (e.g. the reader went away).
+    Io(std::io::Error),
     /// The system clock is set before the Unix epoch.
     ClockUnavailable,
 }
@@ -73,6 +77,7 @@ impl fmt::Display for Error {
             Self::Qr(source) => write!(f, "failed to render the QR code: {source}"),
             Self::QrPng(source) => write!(f, "failed to write the QR code PNG: {source}"),
             Self::Secret(source) => write!(f, "generated secret is not valid hex: {source}"),
+            Self::Io(source) => write!(f, "failed to write to stdout: {source}"),
             Self::ClockUnavailable => write!(f, "system clock is set before the Unix epoch"),
         }
     }
@@ -86,6 +91,7 @@ impl std::error::Error for Error {
             Self::Qr(source) => Some(source),
             Self::QrPng(source) => Some(source),
             Self::Secret(source) => Some(source),
+            Self::Io(source) => Some(source),
             Self::ClockUnavailable => None,
         }
     }
@@ -121,6 +127,25 @@ fn run(cli: Cli) -> Result<ExitCode, Error> {
         }
         Commands::Keygen { no_pair } => run_keygen(path, !no_pair),
         Commands::Rssi { duration_secs } => run_rssi(&load_config(path)?, duration_secs),
+        Commands::Completions { shell } => run_completions(shell),
+    }
+}
+
+/// `bleprox completions`: print a shell completion script to stdout.
+///
+/// The script is generated from the same [`Cli`] definition the binary parses,
+/// so it never drifts from the real command tree. It is buffered first so that
+/// piping into `head` (a closed stdout) ends quietly instead of panicking.
+fn run_completions(shell: Shell) -> Result<ExitCode, Error> {
+    let mut command = Cli::command();
+    let mut script = Vec::new();
+    clap_complete::generate(shell, &mut command, BIN_NAME, &mut script);
+
+    let mut stdout = std::io::stdout().lock();
+    match stdout.write_all(&script).and_then(|()| stdout.flush()) {
+        Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => Ok(ExitCode::SUCCESS),
+        Err(err) => Err(Error::Io(err)),
     }
 }
 

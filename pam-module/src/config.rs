@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// Default location of the configuration file.
-pub const DEFAULT_CONFIG_PATH: &str = "/etc/pam_ble_prox.toml";
+pub use crate::paths::DEFAULT_CONFIG_PATH;
 
 /// Kernel CSPRNG read by [`Config::generate_secret_hex`].
 const URANDOM_PATH: &str = "/dev/urandom";

@@ -9,9 +9,11 @@
 #   2. installs `libpam_ble_prox.so` -> /usr/lib/security/pam_ble_prox.so,
 #   3. installs `bleprox` -> /usr/local/bin/bleprox (and removes the obsolete
 #      /usr/local/bin/ble_prox_check if it is still around),
-#   4. creates /etc/pam_ble_prox.toml (0600 root:root) if it does not exist and
+#   4. installs the generated man page (bleprox.1) and, when the matching shell
+#      directory exists, the zsh/bash/fish completions,
+#   5. creates /etc/pam_ble_prox.toml (0600 root:root) if it does not exist and
 #      offers to pair the Android app,
-#   5. optionally wires `auth sufficient pam_ble_prox.so` into /etc/pam.d/sudo
+#   6. optionally wires `auth sufficient pam_ble_prox.so` into /etc/pam.d/sudo
 #      and /etc/pam.d/hyprlock.
 #
 # Run it as your *normal* user. Only the privileged steps go through sudo:
@@ -29,11 +31,19 @@ EXAMPLE_CONFIG="${SCRIPT_DIR}/pam_ble_prox.example.toml"
 
 BUILT_MODULE="${PAM_MODULE_DIR}/target/release/libpam_ble_prox.so"
 BUILT_CLI="${PAM_MODULE_DIR}/target/release/bleprox"
+# Man page and shell completions rendered by pam-module/build.rs.
+BUILT_ASSETS="${PAM_MODULE_DIR}/target/release/assets"
 
 INSTALLED_MODULE="/usr/lib/security/pam_ble_prox.so"
 INSTALLED_CLI="/usr/local/bin/bleprox"
 LEGACY_CHECK_BIN="/usr/local/bin/ble_prox_check"
 CONFIG_PATH="/etc/pam_ble_prox.toml"
+
+MAN_DIR="/usr/local/share/man/man1"
+INSTALLED_MAN="${MAN_DIR}/bleprox.1"
+ZSH_COMP_DIR="/usr/share/zsh/site-functions"
+BASH_COMP_DIR="/usr/share/bash-completion/completions"
+FISH_COMP_DIR="/usr/share/fish/vendor_completions.d"
 
 PAM_ENTRY="auth sufficient pam_ble_prox.so"
 
@@ -136,6 +146,41 @@ create_config() {
     rm -f -- "$tmp"
 }
 
+# ------------------------------------------------------ docs & completions --
+
+# Installs the man page and the shell completions rendered by build.rs. The
+# completion files go only into shells that are actually installed: the target
+# directories belong to the respective shell packages.
+install_docs() {
+    sudo install -d -m 0755 -- "$MAN_DIR"
+    sudo install -m 0644 -o root -g root -- "${BUILT_ASSETS}/bleprox.1" "$INSTALLED_MAN"
+    ok "$INSTALLED_MAN"
+
+    if [[ -d "$ZSH_COMP_DIR" ]]; then
+        sudo install -m 0644 -o root -g root \
+            -- "${BUILT_ASSETS}/_bleprox" "${ZSH_COMP_DIR}/_bleprox"
+        ok "${ZSH_COMP_DIR}/_bleprox"
+    else
+        info "${ZSH_COMP_DIR} is not present — skipping zsh completions."
+    fi
+
+    if [[ -d "$BASH_COMP_DIR" ]]; then
+        sudo install -m 0644 -o root -g root \
+            -- "${BUILT_ASSETS}/bleprox.bash" "${BASH_COMP_DIR}/bleprox"
+        ok "${BASH_COMP_DIR}/bleprox"
+    else
+        info "${BASH_COMP_DIR} is not present — skipping bash completions."
+    fi
+
+    if [[ -d "$FISH_COMP_DIR" ]]; then
+        sudo install -m 0644 -o root -g root \
+            -- "${BUILT_ASSETS}/bleprox.fish" "${FISH_COMP_DIR}/bleprox.fish"
+        ok "${FISH_COMP_DIR}/bleprox.fish"
+    else
+        info "${FISH_COMP_DIR} is not present — skipping fish completions."
+    fi
+}
+
 # ------------------------------------------------------------------ pam wiring --
 
 # Inserts PAM_ENTRY right after the "#%PAM-1.0" header, or at the very top when
@@ -210,6 +255,8 @@ main() {
 
     [[ -f "$BUILT_MODULE" ]] || die "expected build output is missing: ${BUILT_MODULE}"
     [[ -f "$BUILT_CLI" ]] || die "expected build output is missing: ${BUILT_CLI}"
+    [[ -f "${BUILT_ASSETS}/bleprox.1" ]] ||
+        die "expected build output is missing: ${BUILT_ASSETS}/bleprox.1"
 
     info "Installing the shared object and the management CLI ..."
     sudo install -m 0755 -o root -g root -- "$BUILT_MODULE" "$INSTALLED_MODULE"
@@ -222,6 +269,9 @@ main() {
         sudo rm -f -- "$LEGACY_CHECK_BIN"
         ok "Removed ${LEGACY_CHECK_BIN}"
     fi
+
+    info "Installing the man page and shell completions ..."
+    install_docs
 
     CHOSEN_SECRET=""
     SECRET_SOURCE=""

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::config::DEFAULT_CONFIG_PATH;
+use crate::paths::DEFAULT_CONFIG_PATH;
 
 /// Default pairing window for `bleprox pair` / `bleprox keygen`, in seconds.
 pub const DEFAULT_PAIR_SECS: u64 = 90;
@@ -22,6 +22,10 @@ pub const DEFAULT_RSSI_SECS: u64 = 15;
 
 /// File name used by `--png` when no explicit path is given.
 pub const DEFAULT_PNG_NAME: &str = "bleprox-qr.png";
+
+/// Name of the installed binary; also the name of the man page and of the
+/// generated shell completions.
+pub const BIN_NAME: &str = "bleprox";
 
 /// `bleprox` — manage the BLE proximity PAM module.
 ///
@@ -38,7 +42,7 @@ pub const DEFAULT_PNG_NAME: &str = "bleprox-qr.png";
 /// or pairing timed out; `2` — configuration, argument or scanning error.
 #[derive(Debug, Clone, PartialEq, Eq, Parser)]
 #[command(
-    name = "bleprox",
+    name = BIN_NAME,
     version,
     about = "Manage the BLE proximity PAM module",
     propagate_version = true,
@@ -155,6 +159,19 @@ pub enum Commands {
         )]
         duration_secs: u64,
     },
+
+    /// Print a shell completion script for bleprox.
+    ///
+    /// The generated script is written to stdout, so it can be sourced directly
+    /// or dropped into the shell's completion directory, for example:
+    /// `bleprox completions zsh > ~/.zfunc/_bleprox`. The same scripts are
+    /// generated at build time into target/<profile>/assets/ and installed by
+    /// install.sh.
+    Completions {
+        /// Shell to generate the completion script for.
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
 }
 
 #[cfg(test)]
@@ -165,13 +182,13 @@ mod tests {
 
     /// Parses `args` as if they were passed to the binary (`argv[0]` included).
     fn parse(args: &[&str]) -> Cli {
-        Cli::try_parse_from(std::iter::once("bleprox").chain(args.iter().copied()))
+        Cli::try_parse_from(std::iter::once(BIN_NAME).chain(args.iter().copied()))
             .expect("arguments should parse")
     }
 
     /// Parses `args` expecting a clap error.
     fn parse_err(args: &[&str]) -> clap::Error {
-        Cli::try_parse_from(std::iter::once("bleprox").chain(args.iter().copied()))
+        Cli::try_parse_from(std::iter::once(BIN_NAME).chain(args.iter().copied()))
             .expect_err("arguments should be rejected")
     }
 
@@ -298,6 +315,30 @@ mod tests {
     }
 
     #[test]
+    fn parses_completions_for_each_supported_shell() {
+        use clap_complete::Shell;
+
+        for (name, shell) in [
+            ("zsh", Shell::Zsh),
+            ("bash", Shell::Bash),
+            ("fish", Shell::Fish),
+        ] {
+            assert_eq!(
+                parse(&["completions", name]).command,
+                Commands::Completions { shell },
+                "shell: {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_an_unknown_completion_shell() {
+        let err = parse_err(&["completions", "tcsh"]);
+        assert_eq!(err.kind(), ErrorKind::InvalidValue);
+        assert!(err.to_string().contains("tcsh"), "{err}");
+    }
+
+    #[test]
     fn parses_custom_config_before_and_after_command() {
         let before = parse(&["--config", "/custom/path", "check"]);
         let after = parse(&["check", "--config", "/custom/path"]);
@@ -333,7 +374,7 @@ mod tests {
     #[test]
     fn help_text_lists_every_subcommand() {
         let help = parse_err(&["--help"]).to_string();
-        for name in ["check", "qr", "pair", "keygen", "rssi"] {
+        for name in ["check", "qr", "pair", "keygen", "rssi", "completions"] {
             assert!(help.contains(name), "`{name}` missing from:\n{help}");
         }
         assert!(help.contains("--config"));
