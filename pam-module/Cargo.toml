@@ -51,3 +51,12 @@ qr2term = "0.3"
 # tree declarative and reusable for future man-page/completion generation
 # (`src/cli.rs`).
 clap = { version = "4", features = ["derive"] }
+
+# QR module matrices for the `--png` export (`src/qr_png.rs`). The `image` and
+# `svg` features are disabled on purpose: we expand the matrix ourselves and
+# hand a grayscale buffer straight to the `png` encoder.
+qrcode = { version = "0.14", default-features = false }
+
+# Minimal PNG encoder for the `--png` export. Used only by the `bleprox` binary
+# (via `src/qr_png.rs`), never by the PAM authentication path.
+png = "0.17"

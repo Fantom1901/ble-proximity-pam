@@ -20,6 +20,9 @@ pub const DEFAULT_PAIR_SECS: u64 = 90;
 /// Default calibration window for `bleprox rssi`, in seconds.
 pub const DEFAULT_RSSI_SECS: u64 = 15;
 
+/// File name used by `--png` when no explicit path is given.
+pub const DEFAULT_PNG_NAME: &str = "bleprox-qr.png";
+
 /// `bleprox` — manage the BLE proximity PAM module.
 ///
 /// `bleprox` is the single management entry point for passwordless Linux
@@ -73,15 +76,33 @@ pub enum Commands {
     ///
     /// The QR code encodes the raw 64-character lowercase hex `secret_hex` —
     /// no URI scheme, no JSON wrapper, no trailing newline — so the Android app
-    /// can decode it with a single regex.
-    Qr,
+    /// can decode it with a single regex. With `--png` the same code is also
+    /// saved as a grayscale PNG (mode `0600`) for scanning from a screen
+    /// without a Unicode-capable terminal.
+    Qr {
+        /// Also save the QR code as a PNG file.
+        ///
+        /// `--png` without a value writes `./bleprox-qr.png`; `--png PATH`
+        /// writes to `PATH`. The PNG is black on white with a 4-module quiet
+        /// zone and is created with mode `0600`. Under `sudo` the file is
+        /// handed back to the invoking `SUDO_UID`/`SUDO_GID` so it can be
+        /// opened in an image viewer — delete it after scanning.
+        #[arg(
+            long,
+            num_args = 0..=1,
+            default_missing_value = DEFAULT_PNG_NAME,
+            value_name = "PATH"
+        )]
+        png: Option<PathBuf>,
+    },
 
     /// Show the QR code and wait for a valid beacon to pair.
     ///
     /// Prints the pairing material and then polls the scanner until a beacon
     /// with a valid HMAC is detected (status `0`) or the timeout expires
     /// (status `1`). The observed RSSI is printed, which confirms both the
-    /// secret and the radio link.
+    /// secret and the radio link. With `--png` the QR code is also saved as a
+    /// PNG file, exactly like `bleprox qr --png`.
     Pair {
         /// How long to wait for a beacon, in seconds.
         #[arg(
@@ -91,6 +112,21 @@ pub enum Commands {
             default_value_t = DEFAULT_PAIR_SECS
         )]
         timeout_secs: u64,
+
+        /// Also save the QR code as a PNG file.
+        ///
+        /// `--png` without a value writes `./bleprox-qr.png`; `--png PATH`
+        /// writes to `PATH`. The PNG is black on white with a 4-module quiet
+        /// zone and is created with mode `0600`. Under `sudo` the file is
+        /// handed back to the invoking `SUDO_UID`/`SUDO_GID` so it can be
+        /// opened in an image viewer — delete it after scanning.
+        #[arg(
+            long,
+            num_args = 0..=1,
+            default_missing_value = DEFAULT_PNG_NAME,
+            value_name = "PATH"
+        )]
+        png: Option<PathBuf>,
     },
 
     /// Generate a fresh master secret and store it in the config.
@@ -148,18 +184,71 @@ mod tests {
 
     #[test]
     fn parses_qr() {
-        assert_eq!(parse(&["qr"]).command, Commands::Qr);
+        assert_eq!(parse(&["qr"]).command, Commands::Qr { png: None });
+    }
+
+    #[test]
+    fn parses_qr_png_without_path() {
+        assert_eq!(
+            parse(&["qr", "--png"]).command,
+            Commands::Qr {
+                png: Some(PathBuf::from(DEFAULT_PNG_NAME))
+            }
+        );
+    }
+
+    #[test]
+    fn parses_qr_png_with_path() {
+        assert_eq!(
+            parse(&["qr", "--png", "/tmp/out.png"]).command,
+            Commands::Qr {
+                png: Some(PathBuf::from("/tmp/out.png"))
+            }
+        );
+        // The global `--config` still works alongside the optional PNG value.
+        let cli = parse(&["--config", "/custom/path", "qr", "--png", "/tmp/out.png"]);
+        assert_eq!(cli.config, PathBuf::from("/custom/path"));
+        assert_eq!(
+            cli.command,
+            Commands::Qr {
+                png: Some(PathBuf::from("/tmp/out.png"))
+            }
+        );
+    }
+
+    #[test]
+    fn parses_pair_png() {
+        assert_eq!(
+            parse(&["pair", "--png"]).command,
+            Commands::Pair {
+                timeout_secs: DEFAULT_PAIR_SECS,
+                png: Some(PathBuf::from(DEFAULT_PNG_NAME))
+            }
+        );
+        assert_eq!(
+            parse(&["pair", "-t", "5", "--png", "/tmp/pair.png"]).command,
+            Commands::Pair {
+                timeout_secs: 5,
+                png: Some(PathBuf::from("/tmp/pair.png"))
+            }
+        );
     }
 
     #[test]
     fn parses_pair_with_timeout() {
         assert_eq!(
             parse(&["pair", "--timeout", "30"]).command,
-            Commands::Pair { timeout_secs: 30 }
+            Commands::Pair {
+                timeout_secs: 30,
+                png: None
+            }
         );
         assert_eq!(
             parse(&["pair", "-t", "5"]).command,
-            Commands::Pair { timeout_secs: 5 }
+            Commands::Pair {
+                timeout_secs: 5,
+                png: None
+            }
         );
     }
 
@@ -168,7 +257,8 @@ mod tests {
         assert_eq!(
             parse(&["pair"]).command,
             Commands::Pair {
-                timeout_secs: DEFAULT_PAIR_SECS
+                timeout_secs: DEFAULT_PAIR_SECS,
+                png: None
             }
         );
     }
@@ -247,6 +337,30 @@ mod tests {
             assert!(help.contains(name), "`{name}` missing from:\n{help}");
         }
         assert!(help.contains("--config"));
+    }
+
+    #[test]
+    fn png_flag_is_only_available_on_qr_and_pair() {
+        for args in [
+            &["check", "--png"][..],
+            &["keygen", "--png"][..],
+            &["rssi", "--png"][..],
+        ] {
+            assert_eq!(
+                parse_err(args).kind(),
+                ErrorKind::UnknownArgument,
+                "args: {args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn png_help_documents_the_default_and_optional_value() {
+        for args in [&["qr", "--help"][..], &["pair", "--help"][..]] {
+            let help = parse_err(args).to_string();
+            assert!(help.contains("--png"), "args: {args:?}:\n{help}");
+            assert!(help.contains(DEFAULT_PNG_NAME), "args: {args:?}:\n{help}");
+        }
     }
 
     #[test]

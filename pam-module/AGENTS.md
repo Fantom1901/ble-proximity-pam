@@ -2,7 +2,7 @@
 
 ## Tech Stack
 - **Language:** Rust (edition 2021+), `crate-type = ["cdylib"]`, output `libpam_ble_prox.so`.
-- **Crates:** `pamsm`, `bluer` (features: `bluetoothd`, `id`), `tokio` (features: `rt`, `time`, `macros`), `hmac`, `sha2`, `subtle`, `hex`, `serde` (feature: `derive`), `toml`, `libc` (for `syslog`), `qr2term` (terminal QR rendering, used only by the `bleprox` binary), `clap` (feature `derive`, CLI parsing in `src/cli.rs`).
+- **Crates:** `pamsm`, `bluer` (features: `bluetoothd`, `id`), `tokio` (features: `rt`, `time`, `macros`), `hmac`, `sha2`, `subtle`, `hex`, `serde` (feature: `derive`), `toml`, `libc` (for `syslog`), `qr2term` (terminal QR rendering, used only by the `bleprox` binary), `clap` (feature `derive`, CLI parsing in `src/cli.rs`), `qrcode` (no default features) + `png` (PNG export in `src/qr_png.rs`).
 - **Binaries:** `libpam_ble_prox.so` (the PAM module) and `bleprox` (the management CLI). There is no longer a separate `ble_prox_check` debug binary — all tooling is folded into `bleprox`.
 
 ## Critical Implementation Rules
@@ -26,8 +26,8 @@
 - The `clap`-derived command tree (`Cli`, `Commands`) lives in `src/cli.rs` so it can be reused for man-page and shell-completion generation; `src/bin/bleprox.rs` only dispatches.
 - A single binary `bleprox`, built with `cargo build --release --all-targets` and installed to `/usr/local/bin/bleprox`. Subcommands:
   - `check` — one-shot verification of the current `time_slot` and beacon presence (exit code `0` = found).
-  - `qr` — render the configured `secret_hex` as a QR code in the terminal using `qr2term`. The encoded payload is the raw 64-character lowercase hex string only (see root `AGENTS.md`); `qr2term`'s default rendering (no quiet-zone framing changes, no labels inside the code) is sufficient.
-  - `pair` — call `scan_once` and print the observed RSSI, confirming both the secret and the radio link.
+  - `qr` — render the configured `secret_hex` as a QR code in the terminal using `qr2term`. The encoded payload is the raw 64-character lowercase hex string only (see root `AGENTS.md`); `qr2term`'s default rendering (no quiet-zone framing changes, no labels inside the code) is sufficient. `--png [PATH]` additionally writes a scannable PNG (`src/qr_png.rs`: 12 px/module, 4-module quiet zone, 8-bit grayscale) atomically with mode `0600`, hand-back to `SUDO_UID`/`SUDO_GID` when run via `sudo`, and a terminal-side rendering failure is non-fatal in that case.
+  - `pair` — call `scan_once` and print the observed RSSI, confirming both the secret and the radio link. Accepts the same `--png [PATH]` export as `qr`.
   - `keygen` — generate a fresh 32-byte secret via the OS CSPRNG and print it as 64 lowercase hex chars.
   - `rssi` — poll `scan_once` in a loop and print live RSSI readings for `min_rssi` calibration.
 - The binary MAY write to `stdout`/`stderr` (it is a normal CLI). The PAM module itself still MUST NOT — see rule 1 above.

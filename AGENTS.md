@@ -12,7 +12,7 @@ Monorepo for passwordless Linux authentication (PAM) via Android BLE beacon prox
 There is exactly one CLI entry point — no separate debug binaries. `bleprox` takes a subcommand:
 
 - `check` — one-shot verification: derive the expected payload for the current `time_slot` and report whether a valid beacon is in range.
-- `qr` — render the configured `secret_hex` as a QR code in the terminal (for pairing the Android app).
+- `qr` — render the configured `secret_hex` as a QR code in the terminal (for pairing the Android app). `--png [PATH]` also saves it as a `0600` PNG file (default `./bleprox-qr.png`, `qrcode` matrix + `png` encoder, no `image` crate).
 - `pair` — wait for a valid beacon and print the observed RSSI, so a key can be provisioned and the link confirmed in one step.
 - `keygen` — generate a fresh 32-byte master secret and print it as 64 lowercase hex characters.
 - `rssi` — continuously report the RSSI of valid beacons, for `min_rssi` calibration.

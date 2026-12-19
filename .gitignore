@@ -17,3 +17,7 @@
 
 pam_ble_prox.toml
 .env
+
+# Default `bleprox qr --png` / `bleprox pair --png` output: a scannable image of
+# the master secret, never to be committed.
+bleprox-qr.png

@@ -35,6 +35,7 @@ use clap::Parser;
 use pam_ble_prox::cli::{Cli, Commands, DEFAULT_PAIR_SECS};
 use pam_ble_prox::config::{Config, ConfigError, SECRET_LEN};
 use pam_ble_prox::crypto;
+use pam_ble_prox::qr_png::{self, QrPngError};
 use pam_ble_prox::scanner::{self, ScanError};
 
 /// Exit code returned when no valid beacon was found in time.
@@ -56,6 +57,8 @@ enum Error {
     Scan(ScanError),
     /// The QR code could not be rendered.
     Qr(qr2term::QrError),
+    /// The QR code PNG could not be written.
+    QrPng(QrPngError),
     /// A freshly generated secret was not valid hex (should never happen).
     Secret(hex::FromHexError),
     /// The system clock is set before the Unix epoch.
@@ -68,6 +71,7 @@ impl fmt::Display for Error {
             Self::Config(source) => write!(f, "{source}"),
             Self::Scan(source) => write!(f, "{source}"),
             Self::Qr(source) => write!(f, "failed to render the QR code: {source}"),
+            Self::QrPng(source) => write!(f, "failed to write the QR code PNG: {source}"),
             Self::Secret(source) => write!(f, "generated secret is not valid hex: {source}"),
             Self::ClockUnavailable => write!(f, "system clock is set before the Unix epoch"),
         }
@@ -80,6 +84,7 @@ impl std::error::Error for Error {
             Self::Config(source) => Some(source),
             Self::Scan(source) => Some(source),
             Self::Qr(source) => Some(source),
+            Self::QrPng(source) => Some(source),
             Self::Secret(source) => Some(source),
             Self::ClockUnavailable => None,
         }
@@ -110,8 +115,10 @@ fn run(cli: Cli) -> Result<ExitCode, Error> {
 
     match command {
         Commands::Check => run_check(&load_config(path)?, path),
-        Commands::Qr => run_qr(&load_config(path)?),
-        Commands::Pair { timeout_secs } => run_pair(&load_config(path)?, timeout_secs),
+        Commands::Qr { png } => run_qr(&load_config(path)?, png.as_deref()),
+        Commands::Pair { timeout_secs, png } => {
+            run_pair(&load_config(path)?, timeout_secs, png.as_deref())
+        }
         Commands::Keygen { no_pair } => run_keygen(path, !no_pair),
         Commands::Rssi { duration_secs } => run_rssi(&load_config(path)?, duration_secs),
     }
@@ -168,28 +175,61 @@ fn run_check(config: &Config, path: &Path) -> Result<ExitCode, Error> {
 }
 
 /// `bleprox qr`: print the master secret and render it as a QR code.
-fn run_qr(config: &Config) -> Result<ExitCode, Error> {
+fn run_qr(config: &Config, png: Option<&Path>) -> Result<ExitCode, Error> {
     let secret = config.secret_hex();
     println!("{secret}");
     println!();
-    qr2term::print_qr(&secret).map_err(Error::Qr)?;
+    print_terminal_qr(&secret, png)?;
+    if let Some(path) = png {
+        println!();
+        save_qr_png(&secret, path)?;
+    }
     Ok(ExitCode::SUCCESS)
 }
 
+/// Prints the QR code for `secret` to the terminal.
+///
+/// A `--png` export must work on terminals that cannot render Unicode block
+/// characters, so a rendering failure is only fatal when no PNG was requested.
+fn print_terminal_qr(secret: &str, png: Option<&Path>) -> Result<(), Error> {
+    match qr2term::print_qr(secret) {
+        Ok(()) => Ok(()),
+        Err(err) if png.is_some() => {
+            eprintln!("warning: cannot draw the QR code in this terminal ({err}); using the PNG");
+            Ok(())
+        }
+        Err(err) => Err(Error::Qr(err)),
+    }
+}
+
+/// Writes the pairing QR code to `path` as a PNG and reports the location.
+fn save_qr_png(secret: &str, path: &Path) -> Result<(), Error> {
+    qr_png::write_qr_png(secret, path).map_err(Error::QrPng)?;
+    println!(
+        "Saved QR code PNG to {} (mode 0600 — delete this file after scanning).",
+        path.display()
+    );
+    Ok(())
+}
+
 /// `bleprox pair`: show the pairing material, then wait for a valid beacon.
-fn run_pair(config: &Config, timeout_secs: u64) -> Result<ExitCode, Error> {
-    print_pairing_material(config)?;
+fn run_pair(config: &Config, timeout_secs: u64, png: Option<&Path>) -> Result<ExitCode, Error> {
+    print_pairing_material(config, png)?;
     println!();
     pair_until(config, timeout_secs)
 }
 
 /// Prints the raw secret and its QR code, plus the pairing hint.
-fn print_pairing_material(config: &Config) -> Result<(), Error> {
+fn print_pairing_material(config: &Config, png: Option<&Path>) -> Result<(), Error> {
     let secret = config.secret_hex();
     println!("{secret}");
     println!();
-    qr2term::print_qr(&secret).map_err(Error::Qr)?;
+    print_terminal_qr(&secret, png)?;
     println!();
+    if let Some(path) = png {
+        save_qr_png(&secret, path)?;
+        println!();
+    }
     println!("Scan this QR code in the Android app (Ctrl+C to cancel)...");
     Ok(())
 }
@@ -240,7 +280,7 @@ fn run_keygen(config_path: &Path, pair: bool) -> Result<ExitCode, Error> {
 
     if pair {
         println!();
-        run_pair(&config, DEFAULT_PAIR_SECS)
+        run_pair(&config, DEFAULT_PAIR_SECS, None)
     } else {
         println!();
         println!("{secret_hex}");
