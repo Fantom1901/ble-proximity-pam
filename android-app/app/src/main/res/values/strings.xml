@@ -24,6 +24,7 @@
     <string name="key_invalid">Enter exactly 64 hexadecimal characters</string>
     <string name="action_generate_key">Generate Key</string>
     <string name="action_copy_key">Copy Key</string>
+    <string name="action_scan_qr">Scan QR</string>
 
     <!-- Start/stop control. -->
     <string name="action_start_beacon">Start Beacon</string>
@@ -44,6 +45,9 @@
     <!-- Snackbar feedback. -->
     <string name="msg_key_generated">New master key generated</string>
     <string name="msg_key_copied">Master key copied to clipboard</string>
+    <string name="msg_qr_scanned">QR key scanned — starting the beacon</string>
+    <string name="msg_qr_invalid">That QR code is not a valid 64-character hex key</string>
+    <string name="msg_qr_scan_failed">QR scanning needs Google Play services. Install or update it and try again.</string>
     <string name="msg_permissions_required">Bluetooth permissions are required to start the beacon</string>
     <string name="msg_bluetooth_disabled">Bluetooth is turned off. Enable it to start the beacon.</string>
     <string name="msg_bluetooth_settings_unavailable">Unable to open the Bluetooth settings dialog on this device</string>

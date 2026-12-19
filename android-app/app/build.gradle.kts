@@ -107,5 +107,19 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // Google Code Scanner: a QR scanner hosted entirely by Google Play services.
+    // It runs outside the app process, so the app never declares or requests the
+    // CAMERA permission and needs no bundled CameraX/ZXing stack. 16.1.0 is the
+    // first release with enableAutoZoom().
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+
+    // The code scanner pulls androidx.fragment:1.0.0 in through
+    // play-services-base. That 2018 release fails `lintVitalRelease`
+    // (InvalidFragmentVersionForActivityResult) and should not ship, so force a
+    // current version. Nothing in this app uses fragments directly.
+    constraints {
+        implementation("androidx.fragment:fragment:1.8.5")
+    }
+
     testImplementation("junit:junit:4.13.2")
 }

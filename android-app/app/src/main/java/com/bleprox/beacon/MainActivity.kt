@@ -64,6 +64,10 @@ import com.bleprox.beacon.data.SecretRepository
 import com.bleprox.beacon.service.BeaconForegroundService
 import com.bleprox.beacon.service.BeaconState
 import com.bleprox.beacon.ui.theme.BeaconTheme
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanner
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -79,6 +83,24 @@ class MainActivity : ComponentActivity() {
     private lateinit var secretRepository: SecretRepository
 
     private val snackbarHostState = SnackbarHostState()
+
+    /**
+     * QR scanner hosted by Google Play services. Created lazily so the scanner
+     * module is only requested when the "Scan QR" button is first used.
+     */
+    private val qrScanner: GmsBarcodeScanner by lazy {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        GmsBarcodeScanning.getClient(this, options)
+    }
+
+    /**
+     * One-shot signal for the Compose tree: the secret captured by the QR
+     * scanner, ready to be placed in the key field.
+     */
+    private val scannedSecret = mutableStateOf<String?>(null)
 
     /**
      * Fired when the user answers the runtime-permission dialog. The launcher is
@@ -121,6 +143,14 @@ class MainActivity : ComponentActivity() {
                 var secretInput by rememberSaveable { mutableStateOf(initialSecret) }
                 val state by BeaconForegroundService.state.collectAsState()
 
+                // Adopt a secret captured by the QR scanner. The repository has
+                // already been updated by the scan callback, so this only has to
+                // refresh what the field displays.
+                val scanned by scannedSecret
+                LaunchedEffect(scanned) {
+                    scanned?.let { secretInput = it }
+                }
+
                 // Persist edits as they settle. The field is read-only while the
                 // beacon runs, so this never races with the service.
                 LaunchedEffect(secretInput) {
@@ -142,6 +172,7 @@ class MainActivity : ComponentActivity() {
                         copyToClipboard(secretInput)
                         showMessage(getString(R.string.msg_key_copied))
                     },
+                    onScanQr = { startQrScan() },
                     onToggleBeacon = {
                         if (state.isRunning) {
                             stopBeaconService()
@@ -200,6 +231,48 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(this, BeaconForegroundService::class.java)
             .setAction(BeaconForegroundService.ACTION_STOP)
         startService(intent)
+    }
+
+    // ---------------------------------------------------------------- qr scan --
+
+    /**
+     * Opens the Play-services code scanner. The scanning UI runs outside this
+     * app, so no `CAMERA` permission is declared or requested.
+     */
+    private fun startQrScan() {
+        qrScanner.startScan()
+            .addOnSuccessListener { barcode -> handleScannedSecret(barcode.rawValue) }
+            .addOnFailureListener { error ->
+                // Most commonly the scanner module / Google Play services is
+                // missing or out of date; report it instead of crashing.
+                Log.w(TAG, "QR scan failed", error)
+                showMessage(getString(R.string.msg_qr_scan_failed))
+            }
+    }
+
+    /**
+     * Applies a scanned payload.
+     *
+     * Only the raw 64-character hex secret defined in `AGENTS.md` is accepted;
+     * anything else leaves the stored key untouched. A valid key is persisted
+     * immediately and the beacon is started so a PC running `bleprox pair`
+     * catches the first advertisement without a second tap.
+     */
+    private fun handleScannedSecret(rawValue: String?) {
+        val secretHex = rawValue?.trim()?.lowercase()
+        if (secretHex == null || BleCrypto.parseHexSecret(secretHex) == null) {
+            showMessage(getString(R.string.msg_qr_invalid))
+            return
+        }
+
+        // Save first: the service reads the secret from the repository, so the
+        // beacon picks up the scanned key rather than whatever was on screen.
+        secretRepository.setSecretHex(secretHex)
+        scannedSecret.value = secretHex
+        showMessage(getString(R.string.msg_qr_scanned))
+
+        // Same path as the Start Beacon button, including the permission flow.
+        onStartBeaconClicked()
     }
 
     // -------------------------------------------------------------- helpers --
@@ -286,6 +359,7 @@ private fun BeaconScreen(
     onSecretChange: (String) -> Unit,
     onGenerateKey: () -> Unit,
     onCopyKey: () -> Unit,
+    onScanQr: () -> Unit,
     onToggleBeacon: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     snackbarHostState: SnackbarHostState,
@@ -312,6 +386,7 @@ private fun BeaconScreen(
                 onSecretChange = onSecretChange,
                 onGenerateKey = onGenerateKey,
                 onCopyKey = onCopyKey,
+                onScanQr = onScanQr,
             )
             Button(
                 onClick = onToggleBeacon,
@@ -401,6 +476,7 @@ private fun KeyCard(
     onSecretChange: (String) -> Unit,
     onGenerateKey: () -> Unit,
     onCopyKey: () -> Unit,
+    onScanQr: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -454,6 +530,15 @@ private fun KeyCard(
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(R.string.action_copy_key))
+                }
+                OutlinedButton(
+                    onClick = onScanQr,
+                    // Locked while broadcasting: a new key would silently change
+                    // what the PAM module is verifying mid-session.
+                    enabled = editingEnabled,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.action_scan_qr))
                 }
             }
         }
@@ -538,6 +623,7 @@ private fun BeaconScreenPreview() {
             onSecretChange = {},
             onGenerateKey = {},
             onCopyKey = {},
+            onScanQr = {},
             onToggleBeacon = {},
             onOpenBatterySettings = {},
             snackbarHostState = remember { SnackbarHostState() },
