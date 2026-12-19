@@ -172,6 +172,19 @@ pub enum Commands {
         #[arg(value_enum)]
         shell: clap_complete::Shell,
     },
+
+    /// Write the man page and the shell completions into DIR.
+    ///
+    /// Hidden maintenance command used by install.sh and CI to (re)generate
+    /// `bleprox.1`, `_bleprox`, `bleprox.bash` and `bleprox.fish` explicitly,
+    /// so the packaging never depends on the Cargo target directory or on the
+    /// build script having run.
+    #[command(hide = true)]
+    GenAssets {
+        /// Directory to write the generated files into (created if missing).
+        #[arg(value_name = "DIR")]
+        dir: PathBuf,
+    },
 }
 
 #[cfg(test)]
@@ -329,6 +342,31 @@ mod tests {
                 "shell: {name}"
             );
         }
+    }
+
+    #[test]
+    fn parses_hidden_gen_assets() {
+        assert_eq!(
+            parse(&["gen-assets", "/tmp/out"]).command,
+            Commands::GenAssets {
+                dir: PathBuf::from("/tmp/out")
+            }
+        );
+    }
+
+    #[test]
+    fn gen_assets_is_hidden_from_help() {
+        let help = parse_err(&["--help"]).to_string();
+        assert!(
+            !help.contains("gen-assets"),
+            "hidden command leaked:\n{help}"
+        );
+    }
+
+    #[test]
+    fn gen_assets_requires_a_directory() {
+        let err = parse_err(&["gen-assets"]);
+        assert_eq!(err.kind(), ErrorKind::MissingRequiredArgument);
     }
 
     #[test]

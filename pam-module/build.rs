@@ -2,6 +2,12 @@
 //! scripts into `target/<profile>/assets/`, where `install.sh` and the CI
 //! workflow pick them up.
 //!
+//! This is a best-effort convenience for a standard Cargo target directory. The
+//! authoritative generator is `bleprox gen-assets`, which `install.sh` and CI
+//! run explicitly, so a custom `CARGO_TARGET_DIR`, a target triple or a stale
+//! cache can never leave the packaging without these files — and a failure here
+//! only emits a warning instead of breaking the build.
+//!
 //! The command tree is not duplicated: `src/cli.rs` (and its dependency-free
 //! `src/paths.rs`) is compiled into this build script through `#[path]`, so the
 //! man page and the completions are always derived from the real parser.
@@ -25,11 +31,18 @@ use clap_complete::Shell;
 /// Shells shipped by `install.sh` and attached to the release artifact.
 const SHELLS: [Shell; 3] = [Shell::Zsh, Shell::Bash, Shell::Fish];
 
-fn main() -> io::Result<()> {
+fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/cli.rs");
     println!("cargo:rerun-if-changed=src/paths.rs");
 
+    if let Err(err) = generate_assets() {
+        println!("cargo:warning=bleprox assets were not generated: {err}");
+    }
+}
+
+/// Writes the man page and the completions next to the built binary.
+fn generate_assets() -> io::Result<()> {
     let assets = assets_dir()?;
     fs::create_dir_all(&assets)?;
 

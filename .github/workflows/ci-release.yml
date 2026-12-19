@@ -57,6 +57,13 @@ jobs:
       - name: Build (release)
         run: cargo build --release --all-targets
 
+      - name: Generate man page and shell completions
+        # `build.rs` is only best-effort, so regenerate the assets explicitly:
+        # a custom target directory, a target triple or a cached build must never
+        # leave the artifact without `bleprox.1` and the completion scripts.
+        working-directory: .
+        run: ./pam-module/target/release/bleprox gen-assets ./pam-module/target/release/assets
+
       - name: Upload PAM module artifacts
         uses: actions/upload-artifact@v4
         with:

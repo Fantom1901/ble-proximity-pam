@@ -1,6 +1,6 @@
 [package]
 name = "pam_ble_prox"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 description = "Linux-PAM auth module for passwordless authentication via BLE beacon proximity"
 license = "GPL-3.0-only"
@@ -61,8 +61,12 @@ qrcode = { version = "0.14", default-features = false }
 # (via `src/qr_png.rs`), never by the PAM authentication path.
 png = "0.17"
 
-# Shell completion generation for `bleprox completions <SHELL>`.
+# Shell completion generation for `bleprox completions <SHELL>` and for the
+# deterministic `bleprox gen-assets` export used by `install.sh` and CI.
 clap_complete = "4"
+
+# Man page rendering for `bleprox gen-assets` (the build script uses it too).
+clap_mangen = "0.2"
 
 [build-dependencies]
 # `build.rs` compiles `src/cli.rs` through `#[path]` to derive the man page and

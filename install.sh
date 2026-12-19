@@ -255,6 +255,14 @@ main() {
 
     [[ -f "$BUILT_MODULE" ]] || die "expected build output is missing: ${BUILT_MODULE}"
     [[ -f "$BUILT_CLI" ]] || die "expected build output is missing: ${BUILT_CLI}"
+
+    # Render the man page and the completions with the binary that was just
+    # built. `build.rs` is only a best-effort convenience, so a custom
+    # CARGO_TARGET_DIR, a non-default target triple or a stale Cargo cache can
+    # never leave the installer without these files.
+    info "Generating the man page and shell completions ..."
+    "${BUILT_CLI}" gen-assets "${BUILT_ASSETS}"
+
     [[ -f "${BUILT_ASSETS}/bleprox.1" ]] ||
         die "expected build output is missing: ${BUILT_ASSETS}/bleprox.1"
 
@@ -300,6 +308,13 @@ main() {
     info "Configuring PAM services ..."
     wire_pam "$PAM_SUDO"
     wire_pam "$PAM_HYPRLOCK"
+
+    # On Arch Linux (and other mandoc systems) the index comes from mandoc.db;
+    # regenerate it so `man bleprox` resolves without waiting for a timer.
+    if command -v makewhatis >/dev/null 2>&1; then
+        info "Updating the man page index ..."
+        sudo makewhatis /usr/local/share/man || true
+    fi
 
     printf '\n%sInstallation complete.%s\n\n' "$C_OK" "$C_RESET"
     printf 'Verify the beacon with:\n\n    sudo bleprox check\n\n'

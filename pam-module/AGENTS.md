@@ -31,7 +31,7 @@
   - `keygen` — generate a fresh 32-byte secret via the OS CSPRNG and print it as 64 lowercase hex chars.
   - `rssi` — poll `scan_once` in a loop and print live RSSI readings for `min_rssi` calibration.
   - `completions <SHELL>` — print a `zsh`/`bash`/`fish` completion script generated from the same `Cli` tree to stdout (buffered, so a closed pipe is not fatal).
-- `build.rs` compiles `src/cli.rs` (and the dependency-free `src/paths.rs`) through `#[path]` and writes `bleprox.1`, `_bleprox`, `bleprox.bash` and `bleprox.fish` into `target/<profile>/assets/`. `install.sh` installs the man page to `/usr/local/share/man/man1/bleprox.1` and the completions into the distro's shell directories when they exist; `uninstall.sh` removes them and CI attaches the four files to the release artifact.
+- `build.rs` compiles `src/cli.rs` (and the dependency-free `src/paths.rs`) through `#[path]` and writes `bleprox.1`, `_bleprox`, `bleprox.bash` and `bleprox.fish` into `target/<profile>/assets/` on a best-effort basis (a failure only warns). The authoritative generator is the hidden `bleprox gen-assets <DIR>` command, which `install.sh` and CI run explicitly after the build so a custom `CARGO_TARGET_DIR`, target triple or cached build cannot drop these files. `install.sh` installs the man page to `/usr/local/share/man/man1/bleprox.1` and the completions into the distro's shell directories when they exist; `uninstall.sh` removes them and CI attaches the four files to the release artifact.
 - The binary MAY write to `stdout`/`stderr` (it is a normal CLI). The PAM module itself still MUST NOT — see rule 1 above.
 
 ## Verification

@@ -128,6 +128,7 @@ fn run(cli: Cli) -> Result<ExitCode, Error> {
         Commands::Keygen { no_pair } => run_keygen(path, !no_pair),
         Commands::Rssi { duration_secs } => run_rssi(&load_config(path)?, duration_secs),
         Commands::Completions { shell } => run_completions(shell),
+        Commands::GenAssets { dir } => run_gen_assets(&dir),
     }
 }
 
@@ -147,6 +148,32 @@ fn run_completions(shell: Shell) -> Result<ExitCode, Error> {
         Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => Ok(ExitCode::SUCCESS),
         Err(err) => Err(Error::Io(err)),
     }
+}
+
+/// `bleprox gen-assets`: write the man page and completions into `dir`.
+///
+/// Deterministic replacement for relying on `build.rs`: `install.sh` and CI
+/// call this after the build so packaging works no matter where Cargo put its
+/// target directory. The files are rendered from the very same [`Cli`]
+/// definition this binary parses.
+fn run_gen_assets(dir: &Path) -> Result<ExitCode, Error> {
+    std::fs::create_dir_all(dir).map_err(Error::Io)?;
+
+    let mut man_page = Vec::new();
+    clap_mangen::Man::new(Cli::command())
+        .render(&mut man_page)
+        .map_err(Error::Io)?;
+    let man_path = dir.join(format!("{BIN_NAME}.1"));
+    std::fs::write(&man_path, man_page).map_err(Error::Io)?;
+    println!("Saved man page to {}", man_path.display());
+
+    for shell in [Shell::Zsh, Shell::Bash, Shell::Fish] {
+        let path = clap_complete::generate_to(shell, &mut Cli::command(), BIN_NAME, dir)
+            .map_err(Error::Io)?;
+        println!("Saved {shell} completions to {}", path.display());
+    }
+
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Loads and validates the configuration.

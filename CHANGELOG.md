@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-19
+
+### Fixed
+
+- Packaging no longer depends on `pam-module/target/release/assets/` being
+  populated by the build script. `install.sh` and CI now run the new hidden
+  `bleprox gen-assets <DIR>` command after the build, so a custom
+  `CARGO_TARGET_DIR`, a non-default target triple or a stale Cargo cache cannot
+  leave `bleprox.1` and the completion scripts missing. `build.rs` remains a
+  best-effort convenience and now only emits a warning instead of failing the
+  build.
+- `install.sh` refreshes the man page index with `makewhatis` when it is
+  available, so `man bleprox` resolves immediately on Arch Linux (`mandoc.db`).
+
+### Changed
+
+- Component version bumped to `0.3.1` (`pam-module/Cargo.toml`).
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
@@ -92,6 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android beacon app (Kotlin + Jetpack Compose) running a `ForegroundService`
   that broadcasts the rotating 24-byte manufacturer-specific payload.
 
+[0.3.1]: https://github.com/Fantom1901/ble-proximity-pam/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Fantom1901/ble-proximity-pam/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Fantom1901/ble-proximity-pam/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Fantom1901/ble-proximity-pam/compare/v0.1.0...v0.2.0

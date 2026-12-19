@@ -88,7 +88,7 @@ auth sufficient pam_ble_prox.so
 
 `sufficient` means "if the beacon is in range, accept and stop; otherwise fall through to the next rule". Your password keeps working, so a flat battery never locks you out.
 
-> The man page and the completion scripts are rendered into `target/release/assets/` during the build. Copy `bleprox.1`, `_bleprox`, `bleprox.bash` and `bleprox.fish` into the matching system directories to get them without running `install.sh`.
+> The man page and the completion scripts are rendered during the build. To (re)generate them deterministically — for example with a custom `CARGO_TARGET_DIR` or a non-default target triple — run `./pam-module/target/release/bleprox gen-assets DIR`. Copy the resulting `bleprox.1`, `_bleprox`, `bleprox.bash` and `bleprox.fish` into the matching system directories to get them without running `install.sh`.
 
 > On Debian/Ubuntu, target `/lib/x86_64-linux-gnu/security/pam_ble_prox.so` (or `/usr/lib/x86_64-linux-gnu/security/`) in step 2 instead of `/usr/lib/security/`.
 
