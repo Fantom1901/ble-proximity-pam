@@ -1,0 +1,44 @@
+[package]
+name = "pam_ble_prox"
+version = "0.1.0"
+edition = "2024"
+description = "Linux-PAM auth module for passwordless authentication via BLE beacon proximity"
+license = "MIT"
+
+[lib]
+name = "pam_ble_prox"
+# `cdylib` is the deliverable (`libpam_ble_prox.so`). `rlib` is required so the
+# in-repo `ble_prox_check` debug binary (and any future integration tests) can
+# link against the same code.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Linux-PAM bindings: FFI entrypoints (pam_sm_authenticate, pam_sm_setcred, ...).
+pamsm = "0.5"
+
+# BlueZ D-Bus client. Passive LE scanning only; never BR/EDR pairing.
+bluer = { version = "0.17", features = ["bluetoothd", "id"] }
+
+# Single-threaded runtime built per auth call; no lingering background threads.
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+
+# Stream combinators (SelectAll, boxed_local, filter_map) over bluer's event
+# streams. `std` pulls in `alloc`, which the combinators need.
+futures = { version = "0.3", default-features = false, features = ["std"] }
+
+# HMAC-SHA256 tag verification.
+hmac = "0.13"
+sha2 = "0.11"
+
+# Constant-time tag comparison (subtle::ConstantTimeEq).
+subtle = "2"
+
+# secret_hex decoding.
+hex = "0.4"
+
+# Config parsing (/etc/pam_ble_prox.toml).
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+# syslog(LOG_AUTHPRIV) logging. Never write to stdout/stderr.
+libc = "0.2"
