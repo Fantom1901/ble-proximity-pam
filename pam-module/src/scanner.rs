@@ -26,16 +26,18 @@ use crate::crypto;
 /// address of the device they came from.
 type DeviceEventStream = LocalBoxStream<'static, (Address, DeviceProperty)>;
 
-/// Scans for a nearby, authentic beacon.
+/// Scans for a nearby, authentic beacon and reports its measured RSSI.
 ///
 /// Builds a fresh single-threaded Tokio runtime for the duration of the call so
 /// that no background threads survive inside the host process (`sudo`,
 /// `hyprlock`, ...), then runs [`scan_async`] to completion.
 ///
-/// Returns `Ok(true)` when a valid beacon was seen within `config.timeout_ms`,
-/// and `Ok(false)` when none was. Errors are only reported for conditions that
+/// Returns `Ok(Some(rssi))` with the measured signal strength in dBm as soon as
+/// a beacon whose advertisement authenticates against the shared secret *and*
+/// reaches `config.min_rssi` is seen, or `Ok(None)` when the timeout expires
+/// with nothing valid in range. Errors are only reported for conditions that
 /// prevent scanning altogether.
-pub fn check_proximity(config: &Config) -> Result<bool, ScanError> {
+pub fn scan_once(config: &Config) -> Result<Option<i16>, ScanError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -44,8 +46,17 @@ pub fn check_proximity(config: &Config) -> Result<bool, ScanError> {
     runtime.block_on(scan_async(config))
 }
 
-/// Async implementation behind [`check_proximity`].
-async fn scan_async(config: &Config) -> Result<bool, ScanError> {
+/// Scans for a nearby, authentic beacon.
+///
+/// Thin boolean wrapper over [`scan_once`], kept for the PAM entrypoint: any
+/// valid beacon maps to `true`, a timeout to `false`. The PAM path only needs
+/// the yes/no answer, so the measured RSSI is discarded here.
+pub fn check_proximity(config: &Config) -> Result<bool, ScanError> {
+    scan_once(config).map(|rssi| rssi.is_some())
+}
+
+/// Async implementation behind [`scan_once`].
+async fn scan_async(config: &Config) -> Result<Option<i16>, ScanError> {
     let now_slot = crypto::current_time_slot().ok_or(ScanError::ClockUnavailable)?;
 
     let session = Session::new().await.map_err(ScanError::Session)?;
@@ -89,18 +100,19 @@ async fn scan_async(config: &Config) -> Result<bool, ScanError> {
 
     match scanned {
         // Timed out without a match — normal, fall back to the password.
-        Err(_elapsed) => Ok(false),
+        Err(_elapsed) => Ok(None),
         Ok(result) => result,
     }
 }
 
-/// Drives the adapter event stream until a candidate passes verification.
+/// Drives the adapter event stream until a candidate passes verification,
+/// returning its measured RSSI.
 async fn scan_events(
     adapter: &Adapter,
     events: impl futures::Stream<Item = AdapterEvent>,
     config: &Config,
     now_slot: u64,
-) -> Result<bool, ScanError> {
+) -> Result<Option<i16>, ScanError> {
     let mut state = ScanState::new();
     let mut adapter_events = Box::pin(events);
 
@@ -109,8 +121,10 @@ async fn scan_events(
             Some(event) = adapter_events.next() => {
                 match event {
                     AdapterEvent::DeviceAdded(address) => {
-                        if observe_device(adapter, address, &mut state, config, now_slot).await? {
-                            return Ok(true);
+                        if let Some(rssi) =
+                            observe_device(adapter, address, &mut state, config, now_slot).await?
+                        {
+                            return Ok(Some(rssi));
                         }
                     }
                     AdapterEvent::DeviceRemoved(address) => state.forget(address),
@@ -119,12 +133,12 @@ async fn scan_events(
                 }
             }
             Some((address, property)) = state.device_events.next() => {
-                if state.apply(address, &property, config, now_slot) {
-                    return Ok(true);
+                if let Some(rssi) = state.apply(address, &property, config, now_slot) {
+                    return Ok(Some(rssi));
                 }
             }
             // Both streams ended: discovery is over and nothing matched.
-            else => return Ok(false),
+            else => return Ok(None),
         }
     }
 }
@@ -132,14 +146,15 @@ async fn scan_events(
 /// Snapshots a device's current properties and, the first time we see it,
 /// subscribes to its property updates.
 ///
-/// Returns `true` if the device already satisfies the proximity check.
+/// Returns the measured RSSI if the device already satisfies the proximity
+/// check.
 async fn observe_device(
     adapter: &Adapter,
     address: Address,
     state: &mut ScanState,
     config: &Config,
     now_slot: u64,
-) -> Result<bool, ScanError> {
+) -> Result<Option<i16>, ScanError> {
     let device = adapter
         .device(address)
         .map_err(|source| ScanError::adapter(&config.adapter, source))?;
@@ -155,9 +170,9 @@ async fn observe_device(
     }
 
     if let Some(candidate) = state.candidates.get(&address)
-        && candidate.is_valid(config, now_slot)
+        && let Some(rssi) = candidate.valid_rssi(config, now_slot)
     {
-        return Ok(true);
+        return Ok(Some(rssi));
     }
 
     // Subscribe once per device. Updates are merged into the same `select!`
@@ -185,7 +200,7 @@ async fn observe_device(
         }
     }
 
-    Ok(false)
+    Ok(None)
 }
 
 /// Extracts the manufacturer-specific payload advertised under
@@ -232,22 +247,21 @@ impl Candidate {
         }
     }
 
-    /// Returns `true` only when the device is close enough *and* its
-    /// advertisement authenticates against the shared secret.
-    fn is_valid(&self, config: &Config, now_slot: u64) -> bool {
+    /// Returns the measured RSSI (dBm) only when the device is close enough
+    /// *and* its advertisement authenticates against the shared secret.
+    ///
+    /// Returning the reading itself (rather than a bare `bool`) lets the CLI
+    /// subcommands report the exact signal strength of the accepted beacon.
+    fn valid_rssi(&self, config: &Config, now_slot: u64) -> Option<i16> {
         // Cheap checks first: signal strength, then presence of the payload.
-        let Some(rssi) = self.rssi else {
-            return false;
-        };
+        let rssi = self.rssi?;
         if rssi < config.min_rssi {
-            return false;
+            return None;
         }
 
-        let Some(payload) = self.mfg_payload.as_deref() else {
-            return false;
-        };
+        let payload = self.mfg_payload.as_deref()?;
 
-        crypto::verify_payload(&config.secret, payload, now_slot)
+        crypto::verify_payload(&config.secret, payload, now_slot).then_some(rssi)
     }
 }
 
@@ -271,18 +285,18 @@ impl ScanState {
     }
 
     /// Applies a per-device update and re-runs the proximity check.
+    ///
+    /// Returns the measured RSSI when the device is now valid.
     fn apply(
         &mut self,
         address: Address,
         property: &DeviceProperty,
         config: &Config,
         now_slot: u64,
-    ) -> bool {
-        let Some(candidate) = self.candidates.get_mut(&address) else {
-            return false;
-        };
+    ) -> Option<i16> {
+        let candidate = self.candidates.get_mut(&address)?;
         candidate.apply(property);
-        candidate.is_valid(config, now_slot)
+        candidate.valid_rssi(config, now_slot)
     }
 
     /// Drops all state for a device that is no longer present.
@@ -379,10 +393,14 @@ mod tests {
         let mut candidate = Candidate::default();
 
         assert!(candidate.apply(&mfg(&valid_payload())));
-        assert!(!candidate.is_valid(&config, NOW_SLOT), "RSSI still missing");
+        assert_eq!(
+            candidate.valid_rssi(&config, NOW_SLOT),
+            None,
+            "RSSI still missing"
+        );
 
         assert!(candidate.apply(&DeviceProperty::Rssi(-50)));
-        assert!(candidate.is_valid(&config, NOW_SLOT));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), Some(-50));
     }
 
     #[test]
@@ -391,13 +409,14 @@ mod tests {
         let mut candidate = Candidate::default();
 
         assert!(candidate.apply(&DeviceProperty::Rssi(-50)));
-        assert!(
-            !candidate.is_valid(&config, NOW_SLOT),
+        assert_eq!(
+            candidate.valid_rssi(&config, NOW_SLOT),
+            None,
             "payload still missing"
         );
 
         assert!(candidate.apply(&mfg(&valid_payload())));
-        assert!(candidate.is_valid(&config, NOW_SLOT));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), Some(-50));
     }
 
     #[test]
@@ -407,15 +426,15 @@ mod tests {
 
         candidate.apply(&mfg(&valid_payload()));
         candidate.apply(&DeviceProperty::Rssi(-66));
-        assert!(!candidate.is_valid(&config, NOW_SLOT));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), None);
 
         // The threshold itself is inclusive.
         candidate.apply(&DeviceProperty::Rssi(-65));
-        assert!(candidate.is_valid(&config, NOW_SLOT));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), Some(-65));
 
         // A later, weaker reading invalidates a previously good candidate.
         candidate.apply(&DeviceProperty::Rssi(-90));
-        assert!(!candidate.is_valid(&config, NOW_SLOT));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), None);
     }
 
     #[test]
@@ -427,13 +446,13 @@ mod tests {
         let mut candidate = Candidate::default();
         candidate.apply(&mfg(&corrupted));
         candidate.apply(&DeviceProperty::Rssi(-40));
-        assert!(!candidate.is_valid(&config, NOW_SLOT));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), None);
 
         // Correct length, wrong slot.
         let mut candidate = Candidate::default();
         candidate.apply(&mfg(&build_payload(&SECRET, NOW_SLOT - 2)));
         candidate.apply(&DeviceProperty::Rssi(-40));
-        assert!(!candidate.is_valid(&config, NOW_SLOT));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), None);
     }
 
     #[test]
@@ -449,7 +468,7 @@ mod tests {
         candidate.apply(&DeviceProperty::Rssi(-40));
 
         assert_eq!(candidate.mfg_payload, None);
-        assert!(!candidate.is_valid(&config, NOW_SLOT));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), None);
     }
 
     #[test]
@@ -459,7 +478,7 @@ mod tests {
 
         candidate.apply(&mfg(&valid_payload()));
         candidate.apply(&DeviceProperty::Rssi(-40));
-        assert!(candidate.is_valid(&config, NOW_SLOT));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), Some(-40));
 
         // The device now advertises a different company id.
         assert!(
@@ -468,7 +487,41 @@ mod tests {
                 vec![0u8; crypto::PAYLOAD_LEN],
             )])))
         );
-        assert!(!candidate.is_valid(&config, NOW_SLOT));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), None);
+    }
+
+    #[test]
+    fn valid_rssi_returns_the_exact_measurement() {
+        let config = config(-65);
+        let mut candidate = Candidate::default();
+        candidate.apply(&mfg(&valid_payload()));
+
+        // The exact dBm reading must survive validation, not just a yes/no.
+        candidate.apply(&DeviceProperty::Rssi(-42));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), Some(-42));
+
+        // It must track the most recent reading, not the first one.
+        candidate.apply(&DeviceProperty::Rssi(-60));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), Some(-60));
+
+        // A valid boundary reading is reported verbatim.
+        candidate.apply(&DeviceProperty::Rssi(-65));
+        assert_eq!(candidate.valid_rssi(&config, NOW_SLOT), Some(-65));
+    }
+
+    #[test]
+    fn scan_state_apply_reports_the_measured_rssi() {
+        let config = config(-65);
+        let address = Address::new([0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]);
+        let mut state = ScanState::new();
+
+        // Payload first, then RSSI through the per-device update path.
+        state.candidates.entry(address).or_default().mfg_payload = Some(valid_payload());
+
+        assert_eq!(
+            state.apply(address, &DeviceProperty::Rssi(-40), &config, NOW_SLOT),
+            Some(-40)
+        );
     }
 
     #[test]

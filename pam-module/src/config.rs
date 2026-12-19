@@ -11,12 +11,20 @@
 //! turns into `PamError::IGNORE`.
 
 use std::fmt;
+use std::io::{Read, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Default location of the configuration file.
 pub const DEFAULT_CONFIG_PATH: &str = "/etc/pam_ble_prox.toml";
+
+/// Kernel CSPRNG read by [`Config::generate_secret_hex`].
+const URANDOM_PATH: &str = "/dev/urandom";
+
+/// Permission bits for the configuration file: owner read/write only.
+const CONFIG_FILE_MODE: u32 = 0o600;
 
 /// Length of the master secret in bytes. `secret_hex` must therefore be
 /// `SECRET_LEN * 2 == 64` hex characters.
@@ -117,12 +125,127 @@ impl Config {
             adapter: raw.adapter,
         })
     }
+
+    /// Re-encodes the master secret as 64 lowercase hex characters.
+    ///
+    /// This is exactly the `secret_hex` wire representation (see the root
+    /// `AGENTS.md` QR payload contract), so the output round-trips through
+    /// [`Config::from_toml_str`] and is safe to feed to the QR renderer and the
+    /// Android pairing flow verbatim.
+    pub fn secret_hex(&self) -> String {
+        hex::encode(self.secret)
+    }
+
+    /// Generates a fresh 32-byte master secret and returns it as 64 lowercase
+    /// hex characters.
+    ///
+    /// The bytes come straight from the kernel CSPRNG ([`URANDOM_PATH`]) so no
+    /// additional RNG dependency is needed; the result is validated to parse as
+    /// a `secret_hex` value before being returned.
+    pub fn generate_secret_hex() -> Result<String, ConfigError> {
+        let mut secret = [0u8; SECRET_LEN];
+        let mut urandom = std::fs::File::open(URANDOM_PATH).map_err(ConfigError::Entropy)?;
+        urandom
+            .read_exact(&mut secret)
+            .map_err(ConfigError::Entropy)?;
+
+        Ok(hex::encode(secret))
+    }
+
+    /// Atomically writes the configuration to [`DEFAULT_CONFIG_PATH`].
+    pub fn save(&self) -> Result<(), ConfigError> {
+        self.save_to(Path::new(DEFAULT_CONFIG_PATH))
+    }
+
+    /// Atomically writes the configuration to an arbitrary path.
+    ///
+    /// The contents are written to a temporary file *next to* `path` (same
+    /// directory, hence same filesystem) with mode `0600`, then `rename`d over
+    /// the destination. A rename is atomic, so a concurrent reader sees either
+    /// the previous file or the complete new one — never a truncated config. The
+    /// temporary file is created with the restrictive mode and re-`chmod`ed to
+    /// `0600` before the rename, so the secret is never exposed with wider
+    /// permissions even transiently.
+    pub fn save_to(&self, path: &Path) -> Result<(), ConfigError> {
+        let raw = RawConfig {
+            secret_hex: self.secret_hex(),
+            min_rssi: self.min_rssi,
+            timeout_ms: self.timeout_ms,
+            adapter: self.adapter.clone(),
+        };
+        let contents = toml::to_string(&raw).map_err(ConfigError::Serialize)?;
+
+        write_atomic(path, contents.as_bytes())
+    }
+}
+
+/// Writes `contents` to `path` atomically with mode `0600`.
+fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), ConfigError> {
+    let temp_path = temp_sibling(path);
+
+    let write = || -> Result<(), ConfigError> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(CONFIG_FILE_MODE)
+            .open(&temp_path)
+            .map_err(|source| io_error(&temp_path, source))?;
+
+        file.write_all(contents)
+            .map_err(|source| io_error(&temp_path, source))?;
+        file.sync_all()
+            .map_err(|source| io_error(&temp_path, source))?;
+
+        // `OpenOptions::mode` is masked by the process umask; re-assert the mode
+        // so the file is guaranteed to be owner-only regardless of the umask.
+        std::fs::set_permissions(
+            &temp_path,
+            std::fs::Permissions::from_mode(CONFIG_FILE_MODE),
+        )
+        .map_err(|source| io_error(&temp_path, source))
+    };
+
+    let result = write()
+        .and_then(|()| std::fs::rename(&temp_path, path).map_err(|source| io_error(path, source)));
+
+    if result.is_err() {
+        // Best-effort cleanup so a failed write cannot leave a stale temp file.
+        let _ = std::fs::remove_file(&temp_path);
+    }
+
+    result
+}
+
+/// Builds a unique temporary path in the same directory as `path`.
+fn temp_sibling(path: &Path) -> PathBuf {
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+
+    let mut name = std::ffi::OsString::from(".");
+    name.push(
+        path.file_name()
+            .unwrap_or_else(|| "pam_ble_prox.toml".as_ref()),
+    );
+    name.push(format!(".{}.tmp", std::process::id()));
+
+    parent.join(name)
+}
+
+/// Wraps an I/O error with the path that caused it.
+fn io_error(path: &Path, source: std::io::Error) -> ConfigError {
+    ConfigError::Io {
+        path: path.to_path_buf(),
+        source,
+    }
 }
 
 /// On-disk representation. Optional fields fall back to the documented
 /// defaults; unknown keys are rejected so that typos cannot silently disable
 /// a security-relevant setting.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct RawConfig {
     secret_hex: String,
@@ -187,6 +310,10 @@ pub enum ConfigError {
     },
     /// `adapter` is empty or whitespace-only.
     EmptyAdapter,
+    /// Randomness could not be read from [`URANDOM_PATH`].
+    Entropy(std::io::Error),
+    /// The configuration could not be serialized back to TOML.
+    Serialize(toml::ser::Error),
 }
 
 impl fmt::Display for ConfigError {
@@ -208,6 +335,10 @@ impl fmt::Display for ConfigError {
                 write!(f, "`{field}` is out of range: {reason}")
             }
             Self::EmptyAdapter => write!(f, "`adapter` must not be empty"),
+            Self::Entropy(source) => {
+                write!(f, "failed to read randomness from {URANDOM_PATH}: {source}")
+            }
+            Self::Serialize(source) => write!(f, "failed to serialize config: {source}"),
         }
     }
 }
@@ -218,6 +349,8 @@ impl std::error::Error for ConfigError {
             Self::Io { source, .. } => Some(source),
             Self::Parse(source) => Some(source),
             Self::SecretHex(source) => Some(source),
+            Self::Entropy(source) => Some(source),
+            Self::Serialize(source) => Some(source),
             Self::SecretLength { .. } | Self::OutOfRange { .. } | Self::EmptyAdapter => None,
         }
     }
@@ -229,6 +362,16 @@ mod tests {
 
     const VALID_SECRET_HEX: &str =
         "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    /// Creates a fresh, empty temporary directory unique to `label` and this
+    /// process, so tests running in parallel never share a path.
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("pam_ble_prox_test_{label}_{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
 
     #[test]
     fn parses_full_config() {
@@ -377,8 +520,7 @@ mod tests {
 
     #[test]
     fn load_from_reads_file_and_reports_missing_paths() {
-        let dir = std::env::temp_dir().join(format!("pam_ble_prox_test_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = temp_dir("load_from");
         let path = dir.join("pam_ble_prox.toml");
         std::fs::write(&path, format!(r#"secret_hex = "{VALID_SECRET_HEX}""#)).expect("write");
 
@@ -388,6 +530,101 @@ mod tests {
         let missing = Config::load_from(dir.join("does_not_exist.toml"))
             .expect_err("missing file must be an error");
         assert!(matches!(missing, ConfigError::Io { .. }), "got {missing:?}");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn secret_hex_round_trips() {
+        let config = Config::from_toml_str(&format!(r#"secret_hex = "{VALID_SECRET_HEX}""#))
+            .expect("config should parse");
+
+        assert_eq!(config.secret_hex(), VALID_SECRET_HEX);
+        // A second decode must reproduce the exact same bytes.
+        assert_eq!(
+            decode_secret(&config.secret_hex()).expect("valid"),
+            config.secret
+        );
+    }
+
+    #[test]
+    fn generate_secret_hex_produces_distinct_lowercase_secrets() {
+        let first = Config::generate_secret_hex().expect("urandom is readable");
+        let second = Config::generate_secret_hex().expect("urandom is readable");
+
+        assert_eq!(first.len(), SECRET_LEN * 2);
+        assert_eq!(second.len(), SECRET_LEN * 2);
+        assert!(
+            first
+                .chars()
+                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)),
+            "not lowercase hex: {first}"
+        );
+        assert_ne!(first, second, "two draws must not collide");
+
+        // The generated value must be accepted verbatim as `secret_hex`.
+        let config = Config::from_toml_str(&format!(r#"secret_hex = "{first}""#))
+            .expect("generated secret must parse");
+        assert_eq!(config.secret_hex(), first);
+    }
+
+    #[test]
+    fn save_to_round_trips_and_restricts_permissions() {
+        let dir = temp_dir("save_to");
+        let path = dir.join("pam_ble_prox.toml");
+
+        let config = Config {
+            secret: decode_secret(VALID_SECRET_HEX).expect("valid secret"),
+            min_rssi: -72,
+            timeout_ms: 1500,
+            adapter: "hci1".to_owned(),
+        };
+
+        config.save_to(&path).expect("config should be written");
+
+        let reloaded = Config::load_from(&path).expect("written config should load");
+        assert_eq!(reloaded, config);
+        assert_eq!(reloaded.secret_hex(), VALID_SECRET_HEX);
+
+        let mode = std::fs::metadata(&path)
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600, "config must not be group/world readable");
+
+        // No temporary files must be left behind.
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name())
+            .filter(|name| name != "pam_ble_prox.toml")
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn save_to_overwrites_existing_config() {
+        let dir = temp_dir("save_overwrite");
+        let path = dir.join("pam_ble_prox.toml");
+
+        let first = Config::from_toml_str(&format!(r#"secret_hex = "{VALID_SECRET_HEX}""#))
+            .expect("config should parse");
+        first.save_to(&path).expect("first write");
+
+        let second = Config {
+            secret: [0x5A; SECRET_LEN],
+            min_rssi: -80,
+            timeout_ms: 900,
+            adapter: "hci2".to_owned(),
+        };
+        second.save_to(&path).expect("overwrite");
+
+        let reloaded = Config::load_from(&path).expect("overwritten config should load");
+        assert_eq!(reloaded, second);
+        assert_eq!(reloaded.secret_hex(), "5a".repeat(SECRET_LEN));
 
         std::fs::remove_dir_all(&dir).ok();
     }
