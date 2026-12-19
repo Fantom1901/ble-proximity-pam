@@ -20,7 +20,7 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Rust PAM module: format, lint, test, build, ship the .so and the check CLI.
+  # Rust PAM module: format, lint, test, build, ship the .so and the CLI.
   # ---------------------------------------------------------------------------
   rust-pam:
     name: Rust PAM module
@@ -64,7 +64,7 @@ jobs:
           if-no-files-found: error
           path: |
             pam-module/target/release/libpam_ble_prox.so
-            pam-module/target/release/ble_prox_check
+            pam-module/target/release/bleprox
 
   # ---------------------------------------------------------------------------
   # Android app: unit tests plus a signed release build split per ABI.
@@ -168,5 +168,5 @@ jobs:
           generate_release_notes: true
           files: |
             artifacts/pam-module-linux-x86_64/libpam_ble_prox.so
-            artifacts/pam-module-linux-x86_64/ble_prox_check
+            artifacts/pam-module-linux-x86_64/bleprox
             artifacts/android-apk/*.apk

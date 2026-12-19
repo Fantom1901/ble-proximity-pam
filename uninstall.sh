@@ -7,7 +7,8 @@
 # Steps:
 #   1. drops the `pam_ble_prox.so` line from /etc/pam.d/sudo and
 #      /etc/pam.d/hyprlock (backing each file up first),
-#   2. removes /usr/lib/security/pam_ble_prox.so and /usr/local/bin/ble_prox_check,
+#   2. removes /usr/lib/security/pam_ble_prox.so, /usr/local/bin/bleprox and the
+#      obsolete /usr/local/bin/ble_prox_check,
 #   3. asks whether /etc/pam_ble_prox.toml (and therefore the master secret)
 #      should be deleted too.
 #
@@ -18,7 +19,8 @@ set -euo pipefail
 # ---------------------------------------------------------------------- paths --
 
 INSTALLED_MODULE="/usr/lib/security/pam_ble_prox.so"
-INSTALLED_CHECK_BIN="/usr/local/bin/ble_prox_check"
+INSTALLED_CLI="/usr/local/bin/bleprox"
+LEGACY_CHECK_BIN="/usr/local/bin/ble_prox_check"
 CONFIG_PATH="/etc/pam_ble_prox.toml"
 
 PAM_FILES=(
@@ -105,7 +107,7 @@ main() {
 
     info "Removing installed binaries ..."
     local target
-    for target in "$INSTALLED_MODULE" "$INSTALLED_CHECK_BIN"; do
+    for target in "$INSTALLED_MODULE" "$INSTALLED_CLI" "$LEGACY_CHECK_BIN"; do
         if [[ -e "$target" ]]; then
             sudo rm -f -- "$target"
             ok "Removed ${target}"

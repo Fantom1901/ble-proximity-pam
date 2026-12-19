@@ -7,8 +7,10 @@
 # What it does:
 #   1. builds `pam-module` (`cargo build --release --all-targets`),
 #   2. installs `libpam_ble_prox.so` -> /usr/lib/security/pam_ble_prox.so,
-#   3. installs `ble_prox_check`  -> /usr/local/bin/ble_prox_check,
-#   4. creates /etc/pam_ble_prox.toml (0600 root:root) if it does not exist,
+#   3. installs `bleprox` -> /usr/local/bin/bleprox (and removes the obsolete
+#      /usr/local/bin/ble_prox_check if it is still around),
+#   4. creates /etc/pam_ble_prox.toml (0600 root:root) if it does not exist and
+#      offers to pair the Android app,
 #   5. optionally wires `auth sufficient pam_ble_prox.so` into /etc/pam.d/sudo
 #      and /etc/pam.d/hyprlock.
 #
@@ -26,10 +28,11 @@ PAM_MODULE_DIR="${SCRIPT_DIR}/pam-module"
 EXAMPLE_CONFIG="${SCRIPT_DIR}/pam_ble_prox.example.toml"
 
 BUILT_MODULE="${PAM_MODULE_DIR}/target/release/libpam_ble_prox.so"
-BUILT_CHECK_BIN="${PAM_MODULE_DIR}/target/release/ble_prox_check"
+BUILT_CLI="${PAM_MODULE_DIR}/target/release/bleprox"
 
 INSTALLED_MODULE="/usr/lib/security/pam_ble_prox.so"
-INSTALLED_CHECK_BIN="/usr/local/bin/ble_prox_check"
+INSTALLED_CLI="/usr/local/bin/bleprox"
+LEGACY_CHECK_BIN="/usr/local/bin/ble_prox_check"
 CONFIG_PATH="/etc/pam_ble_prox.toml"
 
 PAM_ENTRY="auth sufficient pam_ble_prox.so"
@@ -93,11 +96,14 @@ is_valid_secret() {
     [[ "$1" =~ ^[0-9a-f]{64}$ ]]
 }
 
-# Asks the user for the master secret. Sets the global CHOSEN_SECRET.
+# Asks the user for the master secret. Sets the global CHOSEN_SECRET and records
+# whether it was generated here (SECRET_SOURCE="generated") or supplied by the
+# user (SECRET_SOURCE="provided"), so the caller can offer pairing only for a
+# freshly generated key.
 obtain_secret() {
     local secret="" input=""
 
-    if confirm "Do you already have a 64-character hex key (e.g. from the Android app)?"; then
+    if confirm "Do you already have a 64-character hex key?"; then
         while true; do
             printf 'Paste the key: '
             if ! read -r input; then
@@ -110,9 +116,11 @@ obtain_secret() {
             fi
             warn "expected exactly 64 hex characters, got ${#secret} — try again (Ctrl-C to abort)"
         done
+        SECRET_SOURCE="provided"
     else
         secret="$(generate_secret)"
         info "Generated a fresh random key."
+        SECRET_SOURCE="generated"
     fi
 
     CHOSEN_SECRET="$secret"
@@ -201,15 +209,22 @@ main() {
     (cd -- "$PAM_MODULE_DIR" && cargo build --release --all-targets)
 
     [[ -f "$BUILT_MODULE" ]] || die "expected build output is missing: ${BUILT_MODULE}"
-    [[ -f "$BUILT_CHECK_BIN" ]] || die "expected build output is missing: ${BUILT_CHECK_BIN}"
+    [[ -f "$BUILT_CLI" ]] || die "expected build output is missing: ${BUILT_CLI}"
 
-    info "Installing the shared object and the debug CLI ..."
+    info "Installing the shared object and the management CLI ..."
     sudo install -m 0755 -o root -g root -- "$BUILT_MODULE" "$INSTALLED_MODULE"
     ok "$INSTALLED_MODULE"
-    sudo install -m 0755 -o root -g root -- "$BUILT_CHECK_BIN" "$INSTALLED_CHECK_BIN"
-    ok "$INSTALLED_CHECK_BIN"
+    sudo install -m 0755 -o root -g root -- "$BUILT_CLI" "$INSTALLED_CLI"
+    ok "$INSTALLED_CLI"
+
+    if [[ -e "$LEGACY_CHECK_BIN" ]]; then
+        info "Removing the obsolete ${LEGACY_CHECK_BIN} ..."
+        sudo rm -f -- "$LEGACY_CHECK_BIN"
+        ok "Removed ${LEGACY_CHECK_BIN}"
+    fi
 
     CHOSEN_SECRET=""
+    SECRET_SOURCE=""
     if [[ -e "$CONFIG_PATH" ]]; then
         info "${CONFIG_PATH} already exists — leaving it unchanged."
         info "Use the secret already stored there when configuring the Android app."
@@ -217,8 +232,19 @@ main() {
         obtain_secret
         create_config "$CHOSEN_SECRET"
         ok "Wrote ${CONFIG_PATH} (mode 0600, root:root)."
-        printf '\n%sMaster secret%s — paste this into the Android app:\n\n    %s\n\n' \
-            "$C_OK" "$C_RESET" "$CHOSEN_SECRET"
+
+        if [[ "$SECRET_SOURCE" == "generated" ]]; then
+            info "Pairing the Android app (sudo bleprox pair) ..."
+            if sudo "$INSTALLED_CLI" pair; then
+                ok "Android app paired."
+            else
+                warn "Pairing was cancelled or timed out."
+                printf 'Show the pairing QR code again at any time with:\n\n    sudo bleprox qr\n\n'
+            fi
+        else
+            printf '\n%sMaster secret%s — paste this into the Android app:\n\n    %s\n\n' \
+                "$C_OK" "$C_RESET" "$CHOSEN_SECRET"
+        fi
     fi
 
     info "Configuring PAM services ..."
@@ -226,8 +252,8 @@ main() {
     wire_pam "$PAM_HYPRLOCK"
 
     printf '\n%sInstallation complete.%s\n\n' "$C_OK" "$C_RESET"
-    printf 'Verify the beacon with:\n\n    sudo ble_prox_check\n\n'
-    printf 'If the key does not fit, calibrate the RSSI threshold in %s.\n\n' "$CONFIG_PATH"
+    printf 'Verify the beacon with:\n\n    sudo bleprox check\n\n'
+    printf 'Calibrate the RSSI threshold with:\n\n    sudo bleprox rssi\n\n'
 }
 
 main "$@"

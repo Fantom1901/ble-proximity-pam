@@ -8,8 +8,8 @@ license = "GPL-3.0-only"
 [lib]
 name = "pam_ble_prox"
 # `cdylib` is the deliverable (`libpam_ble_prox.so`). `rlib` is required so the
-# in-repo `ble_prox_check` debug binary (and any future integration tests) can
-# link against the same code.
+# in-repo `bleprox` management CLI (and any future integration tests) can link
+# against the same code.
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
@@ -42,3 +42,7 @@ toml = "1"
 
 # syslog(LOG_AUTHPRIV) logging. Never write to stdout/stderr.
 libc = "0.2"
+
+# Terminal QR rendering for the `bleprox qr` / `bleprox pair` subcommands. Only
+# the management binary uses it; the PAM module never renders anything.
+qr2term = "0.3"
