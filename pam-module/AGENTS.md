@@ -2,7 +2,7 @@
 
 ## Tech Stack
 - **Language:** Rust (edition 2021+), `crate-type = ["cdylib"]`, output `libpam_ble_prox.so`.
-- **Crates:** `pamsm`, `bluer` (features: `bluetoothd`, `id`), `tokio` (features: `rt`, `time`, `macros`), `hmac`, `sha2`, `subtle`, `hex`, `serde` (feature: `derive`), `toml`, `libc` (for `syslog`), `qr2term` (terminal QR rendering, used only by the `bleprox` binary).
+- **Crates:** `pamsm`, `bluer` (features: `bluetoothd`, `id`), `tokio` (features: `rt`, `time`, `macros`), `hmac`, `sha2`, `subtle`, `hex`, `serde` (feature: `derive`), `toml`, `libc` (for `syslog`), `qr2term` (terminal QR rendering, used only by the `bleprox` binary), `clap` (feature `derive`, CLI parsing in `src/cli.rs`).
 - **Binaries:** `libpam_ble_prox.so` (the PAM module) and `bleprox` (the management CLI). There is no longer a separate `ble_prox_check` debug binary — all tooling is folded into `bleprox`.
 
 ## Critical Implementation Rules
@@ -23,6 +23,7 @@
    - Expose the scanner as `scan_once(&Config) -> Result<Option<i16>, ScanError>`: it performs a single bounded discovery pass and returns the **actual RSSI of the first valid beacon** it catches (`None` when the timeout expires with nothing valid). `check_proximity` stays a thin wrapper over it for PAM — it maps `Ok(Some(rssi))` to `PamError::SUCCESS`, and `Ok(None)` / `Err(_)` to `PamError::IGNORE`, so the PAM path keeps the fail-safe default. The `pair` and `rssi` subcommands call `scan_once` directly to report the measured dBm.
 
 ## Management CLI (`src/bin/bleprox.rs`)
+- The `clap`-derived command tree (`Cli`, `Commands`) lives in `src/cli.rs` so it can be reused for man-page and shell-completion generation; `src/bin/bleprox.rs` only dispatches.
 - A single binary `bleprox`, built with `cargo build --release --all-targets` and installed to `/usr/local/bin/bleprox`. Subcommands:
   - `check` — one-shot verification of the current `time_slot` and beacon presence (exit code `0` = found).
   - `qr` — render the configured `secret_hex` as a QR code in the terminal using `qr2term`. The encoded payload is the raw 64-character lowercase hex string only (see root `AGENTS.md`); `qr2term`'s default rendering (no quiet-zone framing changes, no labels inside the code) is sufficient.

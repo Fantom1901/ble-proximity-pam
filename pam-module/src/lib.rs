@@ -26,6 +26,7 @@
 //! auth sufficient pam_unix.so nullok try_first_pass
 //! ```
 
+pub mod cli;
 pub mod config;
 pub mod crypto;
 pub mod scanner;

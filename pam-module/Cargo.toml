@@ -46,3 +46,8 @@ libc = "0.2"
 # Terminal QR rendering for the `bleprox qr` / `bleprox pair` subcommands. Only
 # the management binary uses it; the PAM module never renders anything.
 qr2term = "0.3"
+
+# Argument parsing for the `bleprox` management CLI. `derive` keeps the command
+# tree declarative and reusable for future man-page/completion generation
+# (`src/cli.rs`).
+clap = { version = "4", features = ["derive"] }
