@@ -4,8 +4,21 @@ Monorepo for passwordless Linux authentication (PAM) via Android BLE beacon prox
 
 ## Repository Structure
 - `pam-module/` — Rust `cdylib` (`libpam_ble_prox.so`) implementing Linux-PAM `auth` hooks via BlueZ (`bluer`).
+- `pam-module/src/bin/bleprox.rs` — the single management CLI binary (`bleprox`), installed to `/usr/local/bin/bleprox`. It replaces the old one-off debug CLI: everything a user needs to inspect, provision and calibrate a beacon lives here.
 - `android-app/` — Native Android app (Kotlin + Jetpack Compose) running a `ForegroundService` that broadcasts rotating cryptographic BLE advertisements.
 - `pam_ble_prox.example.toml` — Reference configuration file for `/etc/pam_ble_prox.toml`.
+
+## Management CLI (`bleprox`)
+There is exactly one CLI entry point — no separate debug binaries. `bleprox` takes a subcommand:
+
+- `check` — one-shot verification: derive the expected payload for the current `time_slot` and report whether a valid beacon is in range.
+- `qr` — render the configured `secret_hex` as a QR code in the terminal (for pairing the Android app).
+- `pair` — wait for a valid beacon and print the observed RSSI, so a key can be provisioned and the link confirmed in one step.
+- `keygen` — generate a fresh 32-byte master secret and print it as 64 lowercase hex characters.
+- `rssi` — continuously report the RSSI of valid beacons, for `min_rssi` calibration.
+
+### QR payload contract (STRICT)
+The QR code MUST encode **only the raw 64-character lowercase hex `secret_hex`** — no `pam_ble_prox://` scheme, no JSON, no key/value wrapper, no trailing newline. Android therefore decodes the payload with a single `isValidSecret()`-style regex (`^[0-9a-f]{64}$`) and MUST NOT implement any QR-specific parsing logic. Any change to this payload shape has to be made on both sides in the same change.
 
 ## BLE Wire Protocol Contract (STRICT)
 Both sides MUST implement this exact binary layout without deviation:

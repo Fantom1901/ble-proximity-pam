@@ -2,7 +2,8 @@
 
 ## Tech Stack
 - **Language:** Rust (edition 2021+), `crate-type = ["cdylib"]`, output `libpam_ble_prox.so`.
-- **Crates:** `pamsm`, `bluer` (features: `bluetoothd`, `id`), `tokio` (features: `rt`, `time`, `macros`), `hmac`, `sha2`, `subtle`, `hex`, `serde` (feature: `derive`), `toml`, `libc` (for `syslog`).
+- **Crates:** `pamsm`, `bluer` (features: `bluetoothd`, `id`), `tokio` (features: `rt`, `time`, `macros`), `hmac`, `sha2`, `subtle`, `hex`, `serde` (feature: `derive`), `toml`, `libc` (for `syslog`), `qr2term` (terminal QR rendering, used only by the `bleprox` binary).
+- **Binaries:** `libpam_ble_prox.so` (the PAM module) and `bleprox` (the management CLI). There is no longer a separate `ble_prox_check` debug binary — all tooling is folded into `bleprox`.
 
 ## Critical Implementation Rules
 1. **FFI & Panic Safety:**
@@ -19,6 +20,16 @@
    - Set `DiscoveryFilter { transport: DiscoveryTransport::Le, duplicate_data: false, ..Default::default() }`.
    - Subscribe to `adapter.discover_devices_with_changes().await` inside `tokio::time::timeout`. Inspect both `DeviceAdded` and `DeviceProperty::ManufacturerData` / `DeviceProperty::Rssi` updates.
    - Stop discovery immediately once a packet passes HMAC verification and `rssi >= config.min_rssi`, then return `PamError::SUCCESS`.
+   - Expose the scanner as `scan_once(&Config) -> Result<Option<i16>, ScanError>`: it performs a single bounded discovery pass and returns the **actual RSSI of the first valid beacon** it catches (`None` when the timeout expires with nothing valid). `check_proximity` stays a thin wrapper over it for PAM — it maps `Ok(Some(rssi))` to `PamError::SUCCESS`, and `Ok(None)` / `Err(_)` to `PamError::IGNORE`, so the PAM path keeps the fail-safe default. The `pair` and `rssi` subcommands call `scan_once` directly to report the measured dBm.
+
+## Management CLI (`src/bin/bleprox.rs`)
+- A single binary `bleprox`, built with `cargo build --release --all-targets` and installed to `/usr/local/bin/bleprox`. Subcommands:
+  - `check` — one-shot verification of the current `time_slot` and beacon presence (exit code `0` = found).
+  - `qr` — render the configured `secret_hex` as a QR code in the terminal using `qr2term`. The encoded payload is the raw 64-character lowercase hex string only (see root `AGENTS.md`); `qr2term`'s default rendering (no quiet-zone framing changes, no labels inside the code) is sufficient.
+  - `pair` — call `scan_once` and print the observed RSSI, confirming both the secret and the radio link.
+  - `keygen` — generate a fresh 32-byte secret via the OS CSPRNG and print it as 64 lowercase hex chars.
+  - `rssi` — poll `scan_once` in a loop and print live RSSI readings for `min_rssi` calibration.
+- The binary MAY write to `stdout`/`stderr` (it is a normal CLI). The PAM module itself still MUST NOT — see rule 1 above.
 
 ## Verification
 - Include unit tests (`cargo test`) covering: valid current slot, `slot - 1`, `slot + 1`, expired `slot - 2`, corrupted HMAC tag, and deterministic test vector output.
