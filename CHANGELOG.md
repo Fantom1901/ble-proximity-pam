@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-12-19
+
+### Fixed
+
+- Scanning no longer drops the user's active Bluetooth peripherals. The cache
+  cleanup that runs before every scan (`sudo`, `bleprox check`, `bleprox pair`,
+  `bleprox rssi`) used to call `remove_device` on *every* cached device, which
+  forcibly disconnected connected or paired peripherals such as wireless
+  headphones, mice and keyboards. The scanner now skips any device that is
+  connected or paired (`BluezDevice::is_connected` / `is_paired`), since the
+  beacon advertises in `ADV_NONCONN_IND` without pairing or connecting and can
+  therefore never be one of them. Only inactive, unpaired cache entries are
+  removed.
+
+### Changed
+
+- Component version bumped to `0.3.2` (`pam-module/Cargo.toml`).
+
 ## [0.3.1] - 2026-12-19
 
 ### Fixed
@@ -110,6 +128,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android beacon app (Kotlin + Jetpack Compose) running a `ForegroundService`
   that broadcasts the rotating 24-byte manufacturer-specific payload.
 
+[0.3.2]: https://github.com/Fantom1901/ble-proximity-pam/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Fantom1901/ble-proximity-pam/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Fantom1901/ble-proximity-pam/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Fantom1901/ble-proximity-pam/compare/v0.2.0...v0.2.1

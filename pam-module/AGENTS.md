@@ -16,7 +16,7 @@
 3. **BlueZ / `bluer` Scanner Specifics:**
    - Target hardware adapter is Actions ATS2851 (USB `10d7:b012`, BT 5.3). Do NOT attempt BR/EDR pairing/bonding; use passive LE scanning only.
    - Build a single-threaded Tokio runtime (`Builder::new_current_thread().enable_all().build()`) locally per auth call so no background threads linger in the host process.
-   - Before starting discovery, clear cached devices on the adapter (`adapter.remove_device(addr)`) to prevent authenticating against stale BlueZ cached RSSI/ManufacturerData.
+   - Before starting discovery, clear cached devices on the adapter (`adapter.remove_device(addr)`) to prevent authenticating against stale BlueZ cached RSSI/ManufacturerData. **Skip any device that is connected or paired** (`device.is_connected().await` / `device.is_paired().await`): the beacon never connects or pairs, so such devices are always the user's own peripherals and removing them would forcibly drop live connections (headphones, mice, keyboards).
    - Set `DiscoveryFilter { transport: DiscoveryTransport::Le, duplicate_data: false, ..Default::default() }`.
    - Subscribe to `adapter.discover_devices_with_changes().await` inside `tokio::time::timeout`. Inspect both `DeviceAdded` and `DeviceProperty::ManufacturerData` / `DeviceProperty::Rssi` updates.
    - Stop discovery immediately once a packet passes HMAC verification and `rssi >= config.min_rssi`, then return `PamError::SUCCESS`.

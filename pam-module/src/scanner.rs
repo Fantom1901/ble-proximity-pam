@@ -67,13 +67,31 @@ async fn scan_async(config: &Config) -> Result<Option<i16>, ScanError> {
     // BlueZ caches device properties (including RSSI and ManufacturerData) from
     // previous runs. Clear the cache first so a stale, still-cached advertisement
     // can never be mistaken for a live one.
+    //
+    // Only *unconnected, unpaired* devices may be removed. Our beacon advertises
+    // in `ADV_NONCONN_IND` and never pairs or connects, so any connected or
+    // paired device in BlueZ is guaranteed to be the user's own peripherals
+    // (headphones, mice, keyboards, ...). Removing those would forcibly tear down
+    // their live connections just because we were clearing our scan cache.
     for address in adapter
         .device_addresses()
         .await
         .map_err(|source| ScanError::adapter(&config.adapter, source))?
     {
-        // A busy or connected device cannot be removed; that is fine, it simply
-        // stays cached and will not match on a fresh RSSI.
+        let device = match adapter.device(address) {
+            Ok(device) => device,
+            // The device vanished between the snapshot and now; nothing to clear.
+            Err(_) => continue,
+        };
+
+        // Fail safe: if we cannot prove the device is inactive, leave it alone
+        // rather than risk disconnecting the user's peripherals.
+        if matches!(device.is_connected().await, Ok(true))
+            || matches!(device.is_paired().await, Ok(true))
+        {
+            continue;
+        }
+
         let _ = adapter.remove_device(address).await;
     }
 
