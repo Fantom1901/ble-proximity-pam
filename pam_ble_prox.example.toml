@@ -1,0 +1,23 @@
+# Reference configuration for libpam_ble_prox.
+#
+# Install as /etc/pam_ble_prox.toml and restrict access:
+#   sudo install -m 0600 -o root -g root pam_ble_prox.example.toml /etc/pam_ble_prox.toml
+#
+# The real file must NEVER be committed to version control (see .gitignore).
+
+# 32-byte master secret shared with the Android app, encoded as 64 hexadecimal
+# characters. Generate a fresh one with:
+#   head -c 32 /dev/urandom | xxd -p -c 32
+secret_hex = "0000000000000000000000000000000000000000000000000000000000000000"
+
+# Minimum RSSI (dBm) a beacon must reach to be accepted. Must be within
+# -100..=0. Lower values are more permissive (accepts weaker signals).
+# Optional; defaults to -65.
+min_rssi = -65
+
+# How long to passively scan for a valid advertisement, in milliseconds.
+# Must be greater than 0. Optional; defaults to 600.
+timeout_ms = 600
+
+# BlueZ adapter to scan on. Optional; defaults to "hci0".
+adapter = "hci0"
