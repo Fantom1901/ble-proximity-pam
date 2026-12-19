@@ -1,0 +1,18 @@
+# Rust
+/pam-module/target/
+**/*.rs.bk
+*.so
+
+# Android / Gradle
+/android-app/.gradle/
+/android-app/.idea/
+/android-app/local.properties
+/android-app/build/
+/android-app/*/build/
+*.apk
+*.aab
+
+# Секреты и локальные конфиги
+*.toml
+!pam_ble_prox.example.toml
+.env
