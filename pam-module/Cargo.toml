@@ -3,7 +3,7 @@ name = "pam_ble_prox"
 version = "0.1.0"
 edition = "2024"
 description = "Linux-PAM auth module for passwordless authentication via BLE beacon proximity"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [lib]
 name = "pam_ble_prox"
