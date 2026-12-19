@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!--
+      The adaptive launcher icon must stay in `mipmap-anydpi-v26`: a plain
+      `mipmap-anydpi` folder is dropped by the AGP resource merger and the icon
+      then fails to resolve at link time. Lint's advice to merge the folder is a
+      false positive for this project (minSdk 26).
+    -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+</lint>

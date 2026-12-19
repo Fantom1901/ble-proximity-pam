@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Backup policy. The master secret lives in shared preferences and must never
+  leave the device, so nothing is eligible for cloud backup or device transfer.
+  `android:allowBackup="false"` covers API 30 and below; these rules are what
+  Android 12+ actually consults.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

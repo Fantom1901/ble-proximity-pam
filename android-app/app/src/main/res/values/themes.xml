@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Compose draws its own Material 3 theme, so the platform theme only needs
+      to stay out of the way (no action bar, no window background flash).
+    -->
+    <style name="Theme.BleProxBeacon" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
