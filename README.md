@@ -52,8 +52,9 @@ The script is interactive and does the following:
 1. Refuses to run as `root` — run it as your normal user so `cargo` does not leave root-owned files in `pam-module/target/`.
 2. Builds the module with `cargo build --release --all-targets`.
 3. Installs the shared object to `/usr/lib/security/pam_ble_prox.so` and the management CLI to `/usr/local/bin/bleprox` (both `0755 root:root`), and removes the obsolete `/usr/local/bin/ble_prox_check` if it is still present.
-4. Creates `/etc/pam_ble_prox.toml` (`0600 root:root`) if it does not exist yet. It asks whether you already have a 64-character hex key or want a fresh one generated. For a freshly generated key it prints a QR code in the terminal and runs `sudo bleprox pair`, waiting for the phone to pair (see below); if you supply your own key it prints it so you can paste it into the app.
-5. Asks (`[y/N]`) whether to add `auth sufficient pam_ble_prox.so` to `/etc/pam.d/sudo` and, if present, `/etc/pam.d/hyprlock`. Each file is backed up to `<file>.bak.<timestamp>` first, and the line is inserted immediately after the `#%PAM-1.0` header. Re-running the installer will not duplicate the entry.
+4. Installs the generated man page to `/usr/local/share/man/man1/bleprox.1` (so `man bleprox` works) and Tab-completion scripts into the system directory of every installed shell: `_bleprox` for zsh, `bleprox` for bash and `bleprox.fish` for fish. Shells that are not present are skipped.
+5. Creates `/etc/pam_ble_prox.toml` (`0600 root:root`) if it does not exist yet. It asks whether you already have a 64-character hex key or want a fresh one generated. For a freshly generated key it prints a QR code in the terminal and runs `sudo bleprox pair`, waiting for the phone to pair (see below); if you supply your own key it prints it so you can paste it into the app.
+6. Asks (`[y/N]`) whether to add `auth sufficient pam_ble_prox.so` to `/etc/pam.d/sudo` and, if present, `/etc/pam.d/hyprlock`. Each file is backed up to `<file>.bak.<timestamp>` first, and the line is inserted immediately after the `#%PAM-1.0` header. Re-running the installer will not duplicate the entry.
 
 Once it finishes, verify the whole chain from a terminal:
 
@@ -87,21 +88,24 @@ auth sufficient pam_ble_prox.so
 
 `sufficient` means "if the beacon is in range, accept and stop; otherwise fall through to the next rule". Your password keeps working, so a flat battery never locks you out.
 
+> The man page and the completion scripts are rendered into `target/release/assets/` during the build. Copy `bleprox.1`, `_bleprox`, `bleprox.bash` and `bleprox.fish` into the matching system directories to get them without running `install.sh`.
+
 > On Debian/Ubuntu, target `/lib/x86_64-linux-gnu/security/pam_ble_prox.so` (or `/usr/lib/x86_64-linux-gnu/security/`) in step 2 instead of `/usr/lib/security/`.
 
 > Keep a root shell open while you test a new PAM rule. A broken `/etc/pam.d/sudo` is much easier to fix from a session you already have.
 
 ## Management CLI (`bleprox`)
 
-`install.sh` installs a single management tool, `bleprox`, to `/usr/local/bin/bleprox`. It is the only CLI entry point — there is no separate debug binary. Every subcommand accepts `--config <PATH>` (default `/etc/pam_ble_prox.toml`) and `--help`:
+`install.sh` installs a single management tool, `bleprox`, to `/usr/local/bin/bleprox`. It is the only CLI entry point — there is no separate debug binary. Every subcommand accepts `--config <PATH>` (default `/etc/pam_ble_prox.toml`), `--help` and `--version`:
 
 | Command | What it does |
 | --- | --- |
 | `sudo bleprox check` | One-shot verification: prints the config in use, the current `time_slot` and the exact 24-byte payload the module expects, then scans and reports `VERIFIED (RSSI: … dBm)` or `NO BEACON`. Exit code `0` means a valid beacon was found. |
-| `sudo bleprox pair [--timeout <SECS>]` | Prints the secret and its QR code, then waits (default `90` s) for a valid beacon and prints the observed RSSI — confirming the shared secret and the radio link in one step. |
-| `sudo bleprox qr` | Renders the configured `secret_hex` as a QR code in the terminal so the Android app can scan it. |
+| `sudo bleprox pair [--timeout <SECS>] [--png [PATH]]` | Prints the secret and its QR code, then waits (default `90` s) for a valid beacon and prints the observed RSSI — confirming the shared secret and the radio link in one step. `--png [PATH]` also saves the QR code as a PNG file. |
+| `sudo bleprox qr [--png [PATH]]` | Renders the configured `secret_hex` as a QR code in the terminal so the Android app can scan it. `--png` writes `./bleprox-qr.png`, `--png PATH` writes to `PATH`; the image is created with mode `0600` and, when run through `sudo`, ownership is handed back to the invoking user (`SUDO_UID`/`SUDO_GID`) so it opens in any image viewer. |
 | `sudo bleprox keygen [--no-pair]` | Generates a fresh 32-byte master secret and stores it in the config. Without `--no-pair` it then drops straight into the pairing flow above. |
 | `sudo bleprox rssi [--duration <SECS>]` | Continuously prints the measured RSSI of valid beacons (default `15` s) with a `PASS` / `TOO FAR` verdict, for calibrating `min_rssi`. |
+| `bleprox completions <SHELL>` | Prints a Tab-completion script for `zsh`, `bash` or `fish` to stdout. The same scripts are installed automatically by `install.sh`. |
 
 ## Configuring the Android app
 
@@ -202,15 +206,15 @@ The same four variables are what CI reads, so a repository with those secrets co
 
 | Job | What it does |
 | --- | --- |
-| `rust-pam` | Installs `libdbus-1-dev`/`pkg-config`, caches Cargo, runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `cargo build --release --all-targets`, then uploads `libpam_ble_prox.so` and `bleprox`. |
+| `rust-pam` | Installs `libdbus-1-dev`/`pkg-config`, caches Cargo, runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `cargo build --release --all-targets`, then uploads `libpam_ble_prox.so`, `bleprox` and the generated `bleprox.1` man page together with the `_bleprox`, `bleprox.bash` and `bleprox.fish` completion scripts as the `pam-module-linux-x86_64` artifact. |
 | `android-apk` | Sets up JDK 17 and the Gradle cache, runs `./gradlew testDebugUnitTest`, generates a throwaway keystore unless the signing secrets are set, builds `./gradlew assembleRelease` and uploads all four APKs. |
 | `release` | Only on `v*` tags: downloads both artifact sets and publishes them as a GitHub Release. |
 
 To publish a release:
 
 ```bash
-git tag v0.2.0
-git push origin v0.2.0
+git tag -a v0.3.0 -m "v0.3.0"
+git push origin v0.3.0
 ```
 
 ### Optional repository secrets
@@ -225,7 +229,7 @@ Set these four to sign release APKs with a persistent key instead of a per-run t
 ./uninstall.sh
 ```
 
-It removes the `pam_ble_prox.so` line from `/etc/pam.d/sudo` and `/etc/pam.d/hyprlock` (backing each file up first), deletes `/usr/lib/security/pam_ble_prox.so` and `/usr/local/bin/bleprox`, and asks whether `/etc/pam_ble_prox.toml` — and therefore the master secret — should be deleted too.
+It removes the `pam_ble_prox.so` line from `/etc/pam.d/sudo` and `/etc/pam.d/hyprlock` (backing each file up first), deletes `/usr/lib/security/pam_ble_prox.so` and `/usr/local/bin/bleprox`, removes the installed man page (`/usr/local/share/man/man1/bleprox.1`) and the zsh/bash/fish completion scripts where they exist, and asks whether `/etc/pam_ble_prox.toml` — and therefore the master secret — should be deleted too.
 
 ## Security notes
 

@@ -5,6 +5,36 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-19
+
+### Added
+
+- `bleprox qr --png [PATH]` and `bleprox pair --png [PATH]`: export the pairing
+  QR code as a black-on-white PNG (12 px per module, 4-module quiet zone) so
+  pairing no longer depends on a Unicode-capable terminal. `--png` alone writes
+  `./bleprox-qr.png`, `--png PATH` writes to `PATH`. The file is written
+  atomically with mode `0600`, and when the command runs through `sudo` its
+  ownership is handed back to the invoking user (`SUDO_UID`/`SUDO_GID`) so it
+  opens in any image viewer.
+- Generated documentation and completions: `bleprox.1` plus `zsh`, `bash` and
+  `fish` completion scripts, rendered at build time from the real command tree
+  (`clap_mangen` / `clap_complete`) into `target/<profile>/assets/`.
+  `install.sh` installs them so `man bleprox` and Tab completion work,
+  `uninstall.sh` removes them again, and CI attaches them to the
+  `pam-module-linux-x86_64` artifact.
+- `bleprox completions <SHELL>` prints a completion script for `zsh`, `bash` or
+  `fish` to stdout.
+
+### Changed
+
+- The `bleprox` argument parser moved to `clap` (derive). The command tree now
+  lives in `src/cli.rs`, where the build script reuses it to render the man page
+  and the completions. All existing subcommands and flags are unchanged, and the
+  standard `--help`/`-h` and `--version`/`-V` now work, including after the
+  subcommand.
+- Component versions bumped to `0.3.0` (`pam-module/Cargo.toml`,
+  `android-app` `versionCode = 4`).
+
 ## [0.2.1] - 2026-12-19
 
 ### Added
@@ -62,6 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Android beacon app (Kotlin + Jetpack Compose) running a `ForegroundService`
   that broadcasts the rotating 24-byte manufacturer-specific payload.
 
+[0.3.0]: https://github.com/Fantom1901/ble-proximity-pam/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Fantom1901/ble-proximity-pam/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Fantom1901/ble-proximity-pam/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Fantom1901/ble-proximity-pam/releases/tag/v0.1.0
