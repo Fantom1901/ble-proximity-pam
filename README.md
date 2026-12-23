@@ -169,9 +169,9 @@ If you are not sure, start permissive (`-75`), confirm the setup works at all, t
 <summary>Android companion app screenshots</summary>
 <br>
 <p align="center">
-  <img src="docs/bleproxapp.jpg" width="260" alt="Beacon idle state" />
+  <img src="assets/bleproxapp.jpg" width="260" alt="Beacon idle state" />
   &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="docs/bleproxappOn.jpg" width="260" alt="Beacon broadcasting" />
+  <img src="assets/bleproxappOn.jpg" width="260" alt="Beacon broadcasting" />
 </p>
 </details>
 
