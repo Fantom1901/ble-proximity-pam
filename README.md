@@ -165,6 +165,17 @@ If you are not sure, start permissive (`-75`), confirm the setup works at all, t
 
 ## Android app
 
+<details>
+<summary>Android companion app screenshots</summary>
+<br>
+<p align="center">
+  <img src="docs/bleproxapp.jpg" width="260" alt="Beacon idle state" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="docs/bleproxappOn.jpg" width="260" alt="Beacon broadcasting" />
+</p>
+</details>
+
+
 ### Release APKs
 
 Every tagged release attaches four APKs:
